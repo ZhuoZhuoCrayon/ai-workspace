@@ -1,12 +1,12 @@
 # 知识库索引
 
-> 最后更新：2026-11-17
+> 最后更新：2026-12-02
 
 ## 0x01 项目知识
 
 | 项目 | 路径 | 数量 | 说明 |
 |------|------|------|------|
-| ai-workspace | [ai-workspace/](./ai-workspace/INDEX.md) | 7 篇 | AI 工作区 — 知识管理与多项目协作中枢 |
+| ai-workspace | [ai-workspace/](./ai-workspace/INDEX.md) | 8 篇 | AI 工作区 — 知识管理与多项目协作中枢 |
 | bk-cli | [bk-cli/](./bk-cli/INDEX.md) | 0 篇 | 蓝鲸平台 API 命令行工具 |
 | bkmonitor | [bkmonitor/](./bkmonitor/INDEX.md) | 54 篇 | 蓝鲸监控平台（bk-monitor/bkmonitor） |
 | bkm-skills | [bkm-skills/](./bkm-skills/INDEX.md) | 6 篇 | BlueKing Monitor Skills |
@@ -22,8 +22,8 @@
 
 ## 0x02 最近更新
 
+- 2026-12-02：新增 [一天 1000 条群消息，哪些该进事项](./ai-workspace/articles/2026-12-02-superagent-event-routing/README.md)。
 - 2026-11-17：归档 [从会话到瀑布图：六家 RUM 平台交互调研](./bkmonitor/articles/2026-11-17-rum-session-waterfall/README.md)。
 - 2026-11-16：新增 [AI 工作区半年架构复盘](./ai-workspace/articles/2026-11-16-workspace-evolution/README.md)（对照半年提交和外部研究，评估技能分发、任务质量与执行方式）。
 - 2026-11-15：接入 [helm-charts](./helm-charts/INDEX.md)。
 - 2026-11-12：新增 [Aegis SDK v2 数据协议](./bkmonitor/articles/2026-11-12-aegis-sdk-v2-data-protocol/README.md)（补齐字段枚举与采集机制，说明 Web Vitals 的选值、汇聚及首次隐藏上报规则）
-- 2026-11-09：更新 [APM 服务数据状态下沉到后台服务发现](./bkmonitor/issues/2026-09-16-apm-service-data-status-heartbeat/README.md)（补齐 Profiling 聚合计数复用、请求次数对照与 PR 评审记录）
