@@ -1,113 +1,123 @@
 ---
 title: 一天 1000 条群消息，哪些该进事项
-tags: [superagent, event-routing, triage]
-description: 用发版群里的消息说明何时提醒、凭什么归单，以及原型还会在哪里误判。
+tags: [superagent, event-routing, triage, implementation]
+description: 从 Super-Agent 工作台的事项队列出发，用企微原话、PR 和历史单据比较三种归桶架构，划清 Thread 与 Ticket 的边界。
 created: 2026-12-02
 updated: 2026-12-02
 ---
 
 # 一天 1000 条群消息，哪些该进事项
 
-本地回放里，「收到」「午饭去哪里？」「这条不用跟进」一共关联了 **0 个事项**，却给同一个群留下 **3 条待判断记录**。处理群聊、PR 和邮件时，要把**是否需要人行动**与**能否确定所属事项**分开判断。 *[1]*
+**建议给 Super-Agent 工作台采用混合归桶：有明确交付对象或同题回复，就把相关片段投到对应事项；只有措辞相似，先列候选。** 群里说“支持这张新需求，参考旧 PR”，新需求是这次要做的事，旧 PR 是参考资料。
 
-以发版群为例，今天同时验收 CSV 导出和 iOS 回放。图中为演练数据，Issue `#218` 已绑定 CSV 事项。
+12 月 1 日从本人发言、Codex 任务和交付记录中，人工还原出**至少 11 项工作**。当天另有 36 个活跃工作群、1,686 条群消息；这些群消息还没有全量归属标注，全天会形成多少个桶仍未知。
+
+## 0x01 三种归桶方案，哪种适合工作台
+
+DSH 的 **Thread（线程）** 由来源定义，保存按时间排列的事件。工作台左侧的**事项桶**按工作目标组织，可以引用多个线程中的片段。桶用来读历史；需要 Agent 执行工作时，DSH 才由 Eval（评估）决定是否接受并创建带授权的 **Ticket（工单）**。*[1]*
+
+12 月 1 日 15:34 的一条真实群消息同时提到了新 TAPD 和已有绑定的旧 PR。三种方案的区别，在于它们依据什么决定这句话的去向。
+
+| 方案 | 这条消息怎么处理 | 适用条件和代价 |
+| --- | --- | --- |
+| **按显式绑定** | 识别两个对象，等成员指定本次交办的目标，再沿同题回复续接 | 适合以 Issue、PR 或话题回复为主的团队。对象键和回复 ID 可直接查表，散聊需要人指一次 *[2]* |
+| **按话题检索** | 从桶标题和近期原话找候选，比较本次交办与候选的交付目标，给出理由 | 适合缺少单号的自然语言讨论。要维护检索索引，同产品的相邻需求还要区分“同一件事”和“有关联” *[3]* |
+| **两者结合（推荐）** | GitHub 评审直接进入所属 PR 线程；群消息按片段标出交办目标和参考对象，有歧义时再检索 | 工作台已有单据和代码的关联，又要接企微混聊。需补企微批量接入、片段绑定和改判记录 *[4]* |
+
+下图是第三种方案对这条消息的**预期投递**。只取消息里的 PR 号，会沿着一条真实有效的旧绑定，把新需求送错地方。
+
+```mermaid
+flowchart TB
+    M["15:34　群里交办适配需求"] --> A["请支持新 TAPD"]
+    M --> B["实现可参考旧 PR"]
+    A -->|交办目标| T["新需求桶"]
+    B -->|附作参考| T
+    B -.->|原讨论可回查| P["旧 PR 线程"]
+```
+
+- *[1] [DSH 领域模型](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/001-domain.md#concepts)定义线程与工单；跨来源的事项桶是工作台的设计。*
+- *[2] [Chatwoot 的回复匹配实现](https://github.com/chatwoot/chatwoot/blob/e4d85c9121d262295e8697fa438b6c19f41e8932/app/mailboxes/imap/imap_mailbox.rb#L52-L72)用邮件头中的回复标识找回同一收件箱里的会话。*
+- *[3] [Linear 的分诊设计](https://linear.app/now/how-we-built-triage-intelligence)先检索和排序，再判断候选事项是重复、相关还是无关。*
+- *[4] [TAPD 源码关联](https://cloud.tencent.com/document/product/624/44302)和 [GitHub 的 PR 与 Issue 关联](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)都能保留明确的工作项与代码关系。*
+
+## 0x02 一个真实工作日，点开桶能读到什么
+
+### a. 个人工作台的 11 项工作
+
+下表用工作目标代称具体项目，数量和时间沿用原记录。
+
+**按当时的交办和验收方式决定粒度。** “原地下钻刷新”和“点击耗时区间过滤”在同一段对话中一起交办，本次先放在一个桶，后续分开派工或验收时再拆子事项。“加载瀑布图和时间轴”由另一段交办启动，要对齐接口协议，单列一桶。
+
+| 事项桶 | 把记录串起来的依据 | 截至 12 月 1 日的进展 |
+| --- | --- | --- |
+| 告警规则迁移 | 39 条源规则、迁移 MR、测试群接入通知机器人 | 迁移已有提交，生产环境启用时间待确认 |
+| 服务返回码调整 | 11:05 私聊要求调整两个返回码，11:10 相应服务的配置提交包含这对码 | 三个项目生效，13:35 回原私聊反馈，14:10 对方确认收到 |
+| 低流量接口告警降噪 | 对照告警分析文档和群内对返回码、低流量接口 P99 的答复 | 已调整返回码的统计口径，耗时告警建议改看平均值 |
+| 接口筛选项为空 | 从“手输能查，下拉为空”追到同一服务的预计算运行记录 | 已定位候选值缺失原因，待确认恢复 |
+| Agent 异常会话排查 | 用各会话的 Trace 核对工具报错和最终答复 | 5 个标错会话中，1 个两轮均中断，另 4 个有最终答复 |
+| 诊断工具发布 | 待发布的 MR 和请求方的下载追问 | 已确认 CLI 可下载 |
+| 查询下钻与耗时过滤 | 15:05 的交办原话同时指定两项交互 | 已交办，等带边界自测的 PR |
+| 瀑布图与时间轴联调 | 前夜约定对协议，次日沿原私聊确认开工、补权限、发协议 *[1]* | 可以并行联调，交付待验收 |
+| SDK 首版评审 | 私聊约定首版范围，按 PR 核查重复实现和初始化参数 *[2]* | 已给出精简目标，待作者交付 |
+| 助手身份与数据隔离 | 群内承接双用户验证，向助手核对身份，再回群明确隔离条件 | 单账号已回显，双用户隔离待验证 |
+| Agent 接入与评测 | 从评分需求追到链路示例、Token 分析和接入材料 | 已对齐分工，尚待接入 |
+
+- *[1] 联调私聊里发出的检索接口协议，对应前夜约定的交付物。*
+- *[2] 当天的评审记录与首版 PR 核对，状态取自评审意见。*
+
+### b. 哪些归属能自动确认
+
+诊断工具发布私聊里，**完整 MR 链接只命中 5 条中的 1 条**。其余发言缺少可核验的回复 ID。人工按原会话顺序读下来，能确认另外 3 条都在追同一次发布，最后一个表情留在原会话。时间线中的发言已简写。
 
 ```mermaid
 ---
 config:
-  sequence:
-    width: 52
-    actorMargin: 12
-    mirrorActors: false
+  flowchart:
+    rankSpacing: 16
+    padding: 6
 ---
-sequenceDiagram
-    participant C as CSV 导出
-    participant S as 消息来源
-    participant R as iOS 回放
-    S->>C: 09:01 企微报少 17 行
-    S->>R: 09:02 同群回复回放原话
-    Note over S: 09:03 同群“好了，发吧”<br/>待确认
-    S->>C: 09:05 PR 53 修复 Issue 218
-    S->>C: 09:07 验收邮件仍少 17 行
+flowchart TB
+    A["15:29　请合并 MR 并发版<br/>规则匹配到发布桶"] --> B["15:52　已合并"]
+    B --> C["16:08　CLI 可以下载了吗？"]
+    C --> D["16:11　已确认可下载"]
+    D -.-> E["表情回应 · 无新增进展"]
 ```
 
-- *[1] 本地独立收件箱回放，使用默认关注设置。分桶与界面标签见本地原型 `outputs/dsh-workspace-panel/desk/workers/store.mjs:326` 和 `outputs/dsh-workspace-panel/desk/inbox.jsx:39`。*
+用过滤和瀑布图两个桶核对**候选检索**。用当时可见的两段交办原话做本地词面匹配，15:05 的消息只在过滤桶命中“点击”“过滤”；16:31 的“直接开始搞这块”在两个桶都零命中。后一句的去向由人工回读前夜的瀑布图交办确认。*[1]*
 
-## 0x01 什么时候再提醒一次
+本次实际核查的是**链接匹配、词面检索和人工判读**。Chatwoot 的回复键和 Linear 的语义分诊是方案借鉴，11 项清单来自人工复盘。
 
-按**事项和检查对象**记录尚未恢复的这一轮故障。恢复时关闭本轮，再失败就开启新一轮。按对象合并通知的做法可参照 Alertmanager。*[1]*
+- *[1] 候选取自 11 月 30 日 21:23 的瀑布图交办和 12 月 1 日 15:04 的过滤讨论。中文按连续两个汉字匹配，英文按词匹配。*
 
-```mermaid
-stateDiagram-v2
-    direction TB
-    state "待检查" as Ready
-    state "失败 · 提醒一次" as Open
-    state "本轮已恢复" as Recovered
-    Ready --> Open: 首报 · 120 行
-    Open --> Open: 再报 11 次 · 追加原话
-    Open --> Recovered: d7 · 导出 137 行
-    Recovered --> Recovered: d7 重试 · 去重
-    Recovered --> Open: d8 · 又少 17 行
-```
+### c. 已有单据能核实哪些团队消息
 
-- *[1] [Prometheus Alertmanager 的分组与抑制](https://prometheus.io/docs/alerting/latest/alertmanager/) · [AWS 的托管实践](https://docs.aws.amazon.com/prometheus/latest/userguide/AMP-alert-manager.html)*
+这组样本只回答团队群里的通知归哪张单。取北京时间 12 月 1 日的研发、运维群消息，按消息 ID 去重，再对照消息到达前已有的单据绑定和评审记录。*[1]*
 
-## 0x02 同一句回复应该挂到哪里
-
-先用已确认的 Issue 链接或原话建立绑定，再看新消息是否仍谈同一个验收问题。本地只改「好了，发吧」所回复的消息，前两条路径都只补证、零新增派工。第三条在原型中停在“未匹配”，图中的追问是本方案要补的行为。*[1]*
-
-```mermaid
-flowchart LR
-    reply["好了，发吧"] -->|回复 CSV 验收原话| csv["给 CSV 补证"]
-    reply -->|回复双机回放原话| replay["给回放补证"]
-    reply -.->|同群，无引用| ask["问一次<br/>指 CSV 还是回放？"]
-    classDef csvStyle fill:#e6f3eb,stroke:#438968,color:#173e2a
-    classDef replayStyle fill:#eef0ff,stroke:#6879b9,color:#273a79
-    classDef askStyle fill:#fff3dc,stroke:#bc8834,color:#684713
-    class csv csvStyle
-    class replay replayStyle
-    class ask askStyle
-```
-
-- *[1] 引用匹配见本地原型 `outputs/dsh-workspace-panel/desk/router.mjs:127`。[DSH 的订阅与授权](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/002-authorization.md#context-only-subscriptions)。DSH 用 `Subscription` 将讨论更新送给事项（`Ticket`），派工、放行另查原授权（`Mandate`）。*
-
-## 0x03 群里提到旧故障，这次也算它吗
-
-`BUG-7812` 是“CSV 导出少了 17 行”的缺陷号。有人提起它，可能是说“老问题又出现了”，也可能是说“我查过了，这次是别的问题”。**决定消息放哪儿，要看发言人正在跟进哪个问题。**
-
-本地回放时，原型把下面两句都放进了“导出少 17 行”，因为两句里都有同一个编号。*[1]* 图中是各自应该去的地方。
-
-```mermaid
-flowchart LR
-    repeatMsg["“BUG-7812 又出现了。<br/>列表 137 行，导出只有 120 行。”"] -->|确认旧故障| old["记到旧事项<br/>CSV 导出少 17 行"]
-    otherMsg["“这次点下载没反应。<br/>查过了，和 BUG-7812 无关。”"] -->|排除旧故障| other["按“点下载没反应”找事项<br/>找不到就暂留待归属"]
-```
-
-- *[1] 编号匹配见本地原型 `outputs/dsh-workspace-panel/desk/router.mjs:124`。如果发言人只说“像上次”，可把旧事项列出来供核对。[Linear 的相似事项建议](https://linear.app/now/how-we-built-triage-intelligence) · [Retool 的分诊实践](https://linear.app/customers/retool)*
-
-## 0x04 四种来源，各自能提供什么证据
-
-本方案让插件先把原话写入收件箱，再异步归单。每条记录带来源实例、事件 ID、类型、作者、发生与接收时间、原文和可见范围。新增来源沿用这份契约，缺回复标识就留空。私聊原话及摘要沿用原权限。*[1]*
-
-| 来源 | 识别重投或重读 | 找归属时最有用的字段 |
-| --- | --- | --- |
-| GitHub PR／Issue | 连接和 `X-GitHub-Delivery` | 实例、仓库、对象编号，PR 普通评论走 `issue_comment` *[2]* |
-| 企微群聊／私聊 | 企业和 `msgid`，整批存妥再推进 `seq` | 可核实的被引原话，群 ID 或私聊双方只定位会话 *[3]* |
-| 飞书群聊／机器人私聊 | 租户、来源实例和 `message_id` | `parent_id` 指被回复消息，话题内可能统一指向根 *[4]* |
-| 邮件 | 邮箱和服务商消息 ID | `In-Reply-To`、`References` 找父件，标识复用时核对冲突 *[5]* |
-
-- *[1] [CloudEvents 的事件身份](https://github.com/cloudevents/spec/blob/v1.0.2/cloudevents/spec.md#id)。*
-- *[2] [GitHub 投递与应答](https://docs.github.com/en/webhooks/using-webhooks/best-practices-for-using-webhooks) · [评论载荷](https://docs.github.com/en/webhooks/webhook-events-and-payloads#issue_comment)。*
-- *[3] [企微授权存档、分页与撤回](https://developer.work.weixin.qq.com/document/path/91774)。撤回按 `pre_msgid` 定位并复核旧判断。*
-- *[4] [飞书接收权限与去重](https://open.feishu.cn/document/server-docs/im-v1/message/events/receive.md) · [回复树](https://open.feishu.cn/document/server-docs/im-v1/message/intro.md)。*
-- *[5] [邮件回复头](https://datatracker.ietf.org/doc/html/rfc5322#section-3.6.4) · [Zendesk 的真实串单原因](https://support.zendesk.com/hc/en-us/articles/4408821051034-Why-do-emails-thread-to-the-wrong-ticket) · [Gmail 增量恢复](https://developers.google.com/workspace/gmail/api/guides/sync)。*
-
-## 0x05 用一天真实消息验收
-
-取获授权的连续多日记录，用前几日建绑定，留最后一天盲测。让人按原会话标出关键原话、正确事项和是否需要介入，同时抽查被静默的消息。与“同群最近事项”和“只认已绑定对象”两种基线对照，按来源分别计数。
-
-| 能否开放自动归单 | 首轮建议门槛，真实群聊尚待测量 |
+| 核对什么 | 观察到什么 |
 | --- | --- |
-| 自动挂对了多少 | 正确关联数 ÷ 自动关联数 ≥ `99%`，同时报自动覆盖率 |
-| 有没有漏关键消息 | 入箱 `5` 分钟内到达正确事项或待判队列的关键消息 ÷ 人工标出的关键消息 ≥ `95%` |
-| 每天要打断人几次 | 每 `1000` 条唯一消息需人裁决 ≤ `10` 组，同时看人工耗时和最老待判项 |
+| 交付材料能否跨群归并 | **4 个群中的 7 个交付片段归入 2 个桶**：“筛选按钮无效”对应 3 个，“页面跳转 404”对应 4 个，修复均由同事提交 *[2]* |
+| 按唯一 PR 链接投旧桶会怎样 | 在只提一个 PR 且该 PR 只绑一单的 4 条群消息中，**已证实 1 条会错归，3 条未判定**。错例是 15:34 的适配交办，发言人明确把旧 PR 用作参考 |
+| 只读当天群聊会漏掉哪段阻塞 | “异步缓存正确性”和“异常输入回归覆盖”两个 PR 的隔夜修改要求分别在 10:27、15:44 解除，群内到 10:54、17:27 才首次提及 *[3]* |
+
+- *[1] 当天 134 个可读取的研发、运维群中有 36 个活跃；个人工作清单还包含私聊和工作区记录。*
+- *[2] 两张缺陷单的交付记录各自指定了修复 PR，群通知按其指向的修复对象核对。这里统计片段与归属，实际点击次数未测。*
+- *[3] 核查范围是当天群内提及的 17 个 PR，两项修改要求均由原审阅人批准。*
+
+## 0x03 接回工作台，最少要改什么
+
+**让尚未派工的主题也能出现在左栏。** 现有工作台先保存事件，再把匹配的输入写进已有工单；普通模式下，匹配到尚未建单的主题会停在待接纳状态。*[1]*
+
+建议单独保存**桶 ID、原消息 ID、对应片段、归属依据**。新话题先用本地桶 ID，之后可绑定 TAPD 或 PR。企微按企业和消息 ID 去重，整批保存后推进游标；GitHub 按实例、仓库和对象号定位讨论，按事件标识去重。人工改判只改归属引用，重放时沿用改判。
+
+| 工作台位置 | 用户能看到什么 |
+| --- | --- |
+| 左侧事项队列 | 每桶显示最近进展时间。普通补充只更新时间线，归属冲突挡住验收或反馈时进入“需要决定” |
+| 中间对话框 | 群聊、私聊和 GitHub 事件按原始时间排列，每条保留作者、来源与可见范围。可以只看一个群，也可回原线程读前后文 |
+| 底部待反馈 | 按已确认的目的地生成草稿，复制草稿后，用户回原会话反馈，再确认送达 |
+| Worker | 已有 Ticket 通过订阅接收相应 Thread 的上下文，执行范围由授权决定 *[2]* |
+
+**验收“提到旧编号”这条规则时，只换一句原话。** 在工作台的虚构演练里，把“BUG-7812 又出现了”改成“点下载没反应，和 BUG-7812 无关”，旧路由两次都命中 CSV 少行的旧单。改好后，前一句进旧桶，后一句按下载问题查桶，旧编号只保留为排除依据。*[3]*
+
+- *[1] 工作台的 `outputs/dsh-workspace-panel/desk/preview-frame.jsx` 中，`Queue` 读取 `state.rows`；`outputs/dsh-workspace-panel/desk/engine.js` 中的 `ingest` 处理事件与工单匹配。*
+- *[2] [DSH 的上下文订阅与授权](https://github.com/deepseek-ai/dsh-superagent-prototype/blob/8c32a9dc5d72c033816c6a8110b37f40cf94fba4/docs/002-authorization.md#context-only-subscriptions)说明讨论怎样抵达已有工单。*
+- *[3] 演练中，`outputs/dsh-workspace-panel/desk/router.mjs` 的 `proposeRoute` 对两句话均返回 `matched / reference`。*

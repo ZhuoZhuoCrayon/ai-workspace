@@ -22,7 +22,7 @@
 
 ## 0x02 最近更新
 
-- 2026-12-02：新增 [一天 1000 条群消息，哪些该进事项](./ai-workspace/articles/2026-12-02-superagent-event-routing/README.md)。
+- 2026-12-02：更新 [一天 1000 条群消息，哪些该进事项](./ai-workspace/articles/2026-12-02-superagent-event-routing/README.md)。
 - 2026-11-17：归档 [从会话到瀑布图：六家 RUM 平台交互调研](./bkmonitor/articles/2026-11-17-rum-session-waterfall/README.md)。
 - 2026-11-16：新增 [AI 工作区半年架构复盘](./ai-workspace/articles/2026-11-16-workspace-evolution/README.md)（对照半年提交和外部研究，评估技能分发、任务质量与执行方式）。
 - 2026-11-15：接入 [helm-charts](./helm-charts/INDEX.md)。
