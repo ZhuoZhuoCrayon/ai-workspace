@@ -39,30 +39,26 @@ Session                    一次会话
 
 ## 0x02 指标
 
-下列指标由蓝鲸规划，联调时以服务端实际注册的指标为准。计数单位统一记为 `1`。耗时和大小的单位遵循 [OpenTelemetry 指标语义约定](https://opentelemetry.io/docs/specs/semconv/general/metrics/)。
-
-各指标组的维度默认适用于本组全部指标。表下注脚只列出不适用的指标。
-
 ### a. 公共字段
 
 各组指标共用下表中的标签。
 
-| 指标字段                      | 状态                                                             | 类型   | 描述     | 备注                 |
-| ------------------------- | -------------------------------------------------------------- | ---- | ------ | ------------------ |
-| `bk_biz_id`               | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 业务 ID  | 隔离查询范围。            |
-| `app_name`                | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 应用名称   | 后端注入，选择应用。         |
-| `service_name`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 服务名称   | 应用名缺失时用于定位服务。      |
-| `service_version`         | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 应用版本   | 按发布版本筛选或分组。        |
-| `env_name`                | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 部署环境   | 按生产、灰度等环境筛选。       |
-| `sdk_name`                | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | SDK 名称 | 筛选采集端。             |
-| `sdk_version`             | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | SDK 版本 | 筛选采集版本。            |
-| `sdk_language`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | enum | SDK 语言 | Web 端为 `webjs`。    |
-| `device_type`             | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | enum | 设备类型   | 桌面或移动设备。           |
-| `user_agent_name`         | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 浏览器    | 如 Chrome、Safari。   |
-| `user_agent_version`      | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 浏览器版本  | 与浏览器名称联合下钻。        |
-| `user_agent_os_name`      | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 操作系统   | 如 Windows、Android。 |
-| `network_connection_type` | ![Development](https://img.shields.io/badge/-development-blue) | enum | 网络连接类型 | 物理媒介，如 Wi-Fi、蜂窝网络。 |
-| `network_effective_type`  | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | str  | 有效网络质量 | 浏览器估算值，如 `4g`。     |
+| 指标字段 | 状态 | 类型 | 描述 | 来源字段 |
+| --- | --- | --- | --- | --- |
+| `bk_biz_id` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 业务 ID | `bk_biz_id` |
+| `app_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 应用名称 | `app_name` |
+| `service_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 服务名称 | `resource.service.name` |
+| `service_version` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 应用版本 | `resource.service.version` |
+| `env_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 部署环境 | `resource.deployment.environment.name` |
+| `sdk_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | SDK 名称 | `resource.telemetry.sdk.name` |
+| `sdk_version` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | SDK 版本 | `resource.telemetry.sdk.version` |
+| `sdk_language` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | SDK 语言 | `resource.telemetry.sdk.language` |
+| `device_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 设备类型 | `resource.device.type` |
+| `user_agent_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 浏览器 | `resource.user_agent.name` |
+| `user_agent_version` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 浏览器版本 | `resource.user_agent.version` |
+| `user_agent_os_name` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 操作系统 | `resource.user_agent.os.name` |
+| `network_connection_type` | ![Development](https://img.shields.io/badge/-development-blue) | enum | 网络连接类型 | `attributes.network.connection.type` |
+| `network_effective_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 有效网络质量 | `attributes.network.effective_type` |
 | `user_ext1` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 预留扩展维度 | -- |
 | `user_ext2` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 预留扩展维度 | -- |
 | `user_ext3` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 预留扩展维度 | -- |
@@ -85,9 +81,9 @@ Session                    一次会话
 
 #### 2）维度
 
-| 维度字段 | 状态 | 类型 | 描述 | 用法 |
+| 维度字段 | 状态 | 类型 | 描述 | 来源字段 |
 | --- | --- | --- | --- | --- |
-| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | 按被访问页面的路径统计 PV，并在各路径内对用户去重。 |
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | `attributes.view.url_template` |
 
 ### c. View、Session 计数
 
@@ -102,10 +98,12 @@ Session                    一次会话
 
 #### 2）维度
 
-| 维度字段 | 状态 | 类型 | 描述 | 用法 |
+| 维度字段 | 状态 | 类型 | 描述 | 来源字段 |
 | --- | --- | --- | --- | --- |
-| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | 仅用于 `views`，按页面路径分组。 |
-| `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 访问结果 | 按结果统计页面访问数和会话数。 |
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | `attributes.view.url_template` |
+| `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 访问结果 | -- |
+
+页面路径仅适用于 `views`。
 
 **[1] `code_type`**：页面访问或会话的结果。
 
@@ -124,11 +122,11 @@ Session                    一次会话
 
 #### 2）维度
 
-| 字段                   | 状态                                                             | 类型       | 描述   | 备注                            |
-| -------------------- | -------------------------------------------------------------- | -------- | ---- | ----------------------------- |
-| `error_source` *[1]* | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | `enum`   | 错误来源 | 区分错误的采集入口，例如浏览器自动捕获或业务代码主动上报。 |
-| `url_template`  | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | `string` | 页面路径 | 按发生错误的页面分组。                   |
-| `error_type` *[2]*   | ![Development](https://img.shields.io/badge/-development-blue) | `string` | 异常类型 | 例如 `TypeError`。               |
+| 字段 | 状态 | 类型 | 描述 | 来源字段 |
+| --- | --- | --- | --- | --- |
+| `error_type` *[2]* | ![Development](https://img.shields.io/badge/-development-blue) | `string` | 异常类型 | `events[].attributes.exception.type` |
+| `error_source` *[1]* | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | `enum` | 错误来源 | `attributes.error.source` |
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | `string` | 页面路径 | `attributes.view.url_template` |
 
 **[1] `error_source`**
 
@@ -137,102 +135,95 @@ Session                    一次会话
 | 值                    | 描述                               |
 | -------------------- | -------------------------------- |
 | `window.error`       | JS 执行错误                          |
-| `unhandledrejection` | 未处理的 Promise 拒绝 -> promise_error |
-| `resource`           | 页面资源加载失败                         |
+| `unhandledrejection` | Promise 错误 |
+| `resource`           | 资源加载错误 |
 | `console`            | 控制台错误（默认关闭采集）                    |
 | `custom`             | 业务主动上报的错误                        |
 | `csp`                | 违反内容安全策略                         |
 | `blank_screen`       | 检测到白屏                            |
-和社区对齐。
 
-**[2] `error_type`**：取主异常事件（`events[].name = exception`）的 `attributes.exception.type`，缺失时仍计入错误次数。
+**[2] `error_type`**：取主异常事件（`events[].name = exception`）的 `attributes.exception.type`。
 
 ### e. API 请求
 
 #### 1）基础指标
 
-| 指标 | 状态 | 指标类型 | 单位 | 描述 | 计算方式 |
-| --- | --- | --- | --- | --- | --- |
-| `api_requests` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | API 请求次数 | 按请求开始时间归入自然分钟，每个 API 请求计一次。 |
-| `api_request_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | API 请求耗时 | `(end_time - start_time) / 1000000` |
-| `api_transfer_size_bytes` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `By` | API 传输大小 | 每个有传输大小的请求记录一个 `attributes.resource.transfer_size` 样本。 |
+| 指标                             | 状态                                                         | 指标类型      | 单位      | 描述       | 计算方式                                                   |
+| ------------------------------ | ---------------------------------------------------------- | --------- | ------- | -------- | ------------------------------------------------------ |
+| `api_requests`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge     | `1`     | API 请求次数 | 按请求开始时间归入自然分钟，每个 API 请求计一次。                            |
+| `api_request_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s`     | API 请求耗时 | `(span.end_time - span.start_time) / 1000000`          |
+| `api_transfer_size_bytes`      | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `bytes` | API 传输大小 | 每个有传输大小的请求记录一个 `attributes.resource.transfer_size` 样本。 |
 
 **接收端分类**：接收端在生成指标前，对 `attributes.span_type = resource` 的 Span 按下表归类，每条记录只进入一组指标。
 
-| `attributes.resource.type` | `attributes.url.full` 的路径后缀 | 指标组 |
-| --- | --- | --- |
-| `fetch`、`xhr` | 未命中静态资源后缀，包括 `.json`、无后缀或 URL 缺失。 | API 请求 |
-| 其余组合（含类型缺失） | [a] 以下扩展名归为静态资源：`js, mjs, css, png, jpg, jpeg, gif, svg, webp, avif, ico, woff, woff2, ttf, otf, eot, mp3, mp4, webm, ogg, wasm`。<br />[b] 匹配时只看 URL 路径最后一段的扩展名，忽略大小写、查询参数和片段。 | 静态资源 |
+| `attributes.resource.type` | `attributes.url.full` 的路径后缀                                                                                                                                                    | 指标组    |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------ |
+| `fetch`、`xhr`              | 未命中静态资源后缀，包括 `.json`、无后缀或 URL 缺失。                                                                                                                                              | API 请求 |
+| 其余组合（含类型缺失）                | [a] 以下扩展名归为静态资源：<br />- 脚本：`js`、`mjs`<br />- 样式表：`css`<br />- 图片：`png`、`jpg`、`jpeg`、`gif`、`svg`、`webp`、`avif`、`ico`<br />- 字体：`woff`、`woff2`、`ttf`、`otf`、`eot`<br />- 音视频：`mp3`、`mp4`、`webm`、`ogg`<br />- WebAssembly：`wasm`。<br />[b] 匹配时只看 URL 路径最后一段的扩展名，忽略大小写、查询参数和片段。 | 静态资源   |
 
 **请求计数**：总量取全部 `api_requests`，失败量取 `api_requests{code_type="exception"}`。
 
 #### 2）维度
 
-| 字段 | 状态 | 类型 | 描述 | 备注 |
+| 字段 | 状态 | 类型 | 描述 | 来源字段 |
 | --- | --- | --- | --- | --- |
-| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 页面路径 | 发起请求的页面。 |
-| `target_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 接口路径 | 请求目标的路径模板。 |
-| `resource_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 资源类型 | 保留原始采集类型，如 `fetch`、`xhr`。 |
-| `http_request_method` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | HTTP 方法 | 如 `GET`、`POST`。 |
-| `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 请求结果 | 按 HTTP 客户端请求的结果分类。 |
-| `code` | ![Development](https://img.shields.io/badge/-development-blue) | string | HTTP 状态码 | 未收到响应时留空。 |
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 页面路径 | `attributes.view.url_template` |
+| `target_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 接口路径 | `attributes.url.template` |
+| `resource_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 资源类型 | `attributes.resource.type` |
+| `http_request_method` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | HTTP 方法 | `attributes.http.request.method` |
+| `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 返回码类型 | -- |
+| `code` | ![Development](https://img.shields.io/badge/-development-blue) | string | 返回码 | `attributes.http.response.status_code` |
 
-**[1] `code_type`**
+**[1] `code_type`**: 接收端按 [OpenTelemetry HTTP 客户端 Span 状态约定](https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status)推导此维度，默认映射如下。
 
-接收端按 [OpenTelemetry HTTP 客户端 Span 状态约定](https://opentelemetry.io/docs/specs/semconv/http/http-spans/#status)推导此维度，默认映射如下。
-
-| 值 | 判定规则 |
-| --- | --- |
-| `success` | HTTP 状态码为 `100–399`，且请求正常完成。 |
+| 值           | 判定规则                                               |
+| ----------- | -------------------------------------------------- |
+| `success`   | HTTP 状态码为 `100–399`，且请求正常完成。                       |
 | `exception` | HTTP 状态码为 `400–599`、客户端无法解析状态码，或请求因网络错误、超时等原因未能完成。 |
-| `timeout` | 保留值，当前不产生样本。 |
+| `timeout`   | 保留值，当前不产生样本。                                       |
 
 ### f. 静态资源
 
 #### 1）基础指标
 
-| 指标 | 状态 | 指标类型 | 单位 | 描述 | 计算方式 |
-| --- | --- | --- | --- | --- | --- |
-| `asset_loads` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 加载次数 | 每个自然分钟统计静态资源加载尝试次数，包含失败的加载。 |
-| `asset_load_failures` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 加载失败次数 | 每个自然分钟统计失败的加载尝试，同一次加载的 Resource 与错误记录合计一次。 |
-| `asset_load_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 加载耗时 | `(end_time - start_time) / 1000000` |
-| `asset_transfer_size_bytes` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `By` | 资源传输大小 | `attributes.resource.transfer_size` |
+| 指标                            | 状态                                                         | 指标类型      | 单位      | 描述     | 计算方式                                          |
+| ----------------------------- | ---------------------------------------------------------- | --------- | ------- | ------ | --------------------------------------------- |
+| `asset_loads`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge     | `1`     | 加载次数   | 每个自然分钟统计静态资源加载尝试次数，包含失败的加载。                   |
+| `asset_load_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s`     | 加载耗时   | `(span.end_time - span.start_time) / 1000000` |
+| `asset_transfer_size_bytes`   | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `bytes` | 资源传输大小 | `attributes.resource.transfer_size`           |
 
 #### 2）维度
 
-| 字段                        | 状态                                                             | 类型     | 描述       | 备注                               |
-| ------------------------- | -------------------------------------------------------------- | ------ | -------- | -------------------------------- |
-| `url_template`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | string | 页面路径     | 加载资源的页面。                         |
-| `target_url_template`     | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | string | 资源路径     | 加载目标的路径模板。                       |
-| `resource_type`           | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | enum   | 资源类型     | 保留原始采集类型，如图片、脚本或 Fetch。          |
-| `code_type`               | ![Development](https://img.shields.io/badge/-development-blue) | enum   | 加载结果     | 加载成功为 `success`，失败为 `exception`。 |
-| `code`                    | ![Development](https://img.shields.io/badge/-development-blue) | string | HTTP 状态码 | 无法获取响应码时留空。                      |
-| `initiator_type`          | ![Development](https://img.shields.io/badge/-development-blue) | string | 发起类型     | 浏览器 Resource Timing 记录的加载发起方式。   |
+| 字段 | 状态 | 类型 | 描述 | 来源字段 |
+| --- | --- | --- | --- | --- |
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 页面路径 | `attributes.view.url_template` |
+| `target_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 资源路径 | `attributes.url.template` |
+| `resource_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 资源类型 | `attributes.resource.type` |
+| `code_type` | ![Development](https://img.shields.io/badge/-development-blue) | enum | 返回码类型 | -- |
+| `code` | ![Development](https://img.shields.io/badge/-development-blue) | string | 返回码 | `attributes.http.response.status_code` |
+| `initiator_type` | ![Development](https://img.shields.io/badge/-development-blue) | string | 发起类型 | `attributes.resource.initiator_type` |
 
 ### g. 页面体验
 
 #### 1）指标
 > 为什么伽利略用 FID 不用
 
-| 指标 | 状态 | 类型 | 单位 | 描述 | 计算方式 |
-| --- | --- | --- | --- | --- | --- |
-| `rum.view.lcp` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 最大内容绘制（LCP） | `web_vitals.lcp / 1000` |
-| `rum.view.inp` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 交互到下一帧绘制（INP） | `web_vitals.inp / 1000` |
-| `rum.view.cls` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `1` | 累积布局偏移（CLS） | `web_vitals.cls` |
-| `rum.view.fcp` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 首次内容绘制（FCP） | `web_vitals.fcp / 1000` |
-| `rum.view.ttfb` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 首字节时间（TTFB） | `web_vitals.ttfb / 1000` |
-| `rum.view.slow_lcp.user.count` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | 窗口去重数 | `1` | 慢加载影响用户数 | LCP > 2.5 s 的 `view` 按用户 ID 去重。 |
+每条 `view` 对每项 Web Vital 最多贡献一个有效样本。Google 已在 Core Web Vitals 中[用 INP 取代 FID](https://web.dev/blog/inp-cwv-launch)。
 
-每条 `view` 对每项 Web Vital 最多贡献一个有效样本。慢加载影响用户数在所选窗口内按用户去重。指标服务的耗时单位为秒，`view` 保留 SDK 的毫秒值。
+| 指标                  | 状态                                                         | 类型        | 单位  | 描述            | 计算方式 *[1]*               |
+| ------------------- | ---------------------------------------------------------- | --------- | --- | ------------- | ------------------------ |
+| `view_lcp_seconds`  | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 最大内容绘制（LCP）   | `web_vitals.lcp / 1000`  |
+| `view_inp_seconds`  | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 交互到下一帧绘制（INP） | `web_vitals.inp / 1000`  |
+| `view_cls`          | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `1` | 累积布局偏移（CLS）   | `web_vitals.cls`         |
+| `view_fcp_seconds`  | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 首次内容绘制（FCP）   | `web_vitals.fcp / 1000`  |
+| `view_ttfb_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s` | 首字节时间（TTFB）   | `web_vitals.ttfb / 1000` |
 
 #### 2）维度
 
-| 维度字段 | 状态 | 类型 | 描述 | 用法 |
+| 维度字段 | 状态 | 类型 | 描述 | 来源字段 |
 | --- | --- | --- | --- | --- |
-| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | 按产生观测的页面路径统计 Web Vitals 和慢加载影响用户数。 |
-| `view_loading_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 加载类型 *[1]* | 按首次加载或路由切换筛选，仅统计所选指标有有效观测的 `view`。 |
-
-- *[1] 不适用于慢加载影响用户数。*
+| `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | `attributes.view.url_template` |
+| `loading_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 加载类型 | `attributes.view.loading_type` |
 
 ## 0x03 View、Session
 
@@ -272,24 +263,19 @@ Session                    一次会话
 | `close_reason` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 关闭原因 | 收到 end 时为 `normal`，窗口超时为 `timeout`，进行中为空。 |
 | `close_time` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | int | 关闭时间（µs） | 聚合窗口关闭时刻，进行中为空。 |
 
-迟到的 end 可以修正超时结果。按原实体键更新并修正受影响时间桶；空闲超时和允许迟到时长由部署配置决定。
-
 ### b. session
 
-同一业务、应用和 `attributes.session.id` 对应一条会话记录。环境、版本和网络等可变维度取会话开始时的首个有效值。按页面分析时，取命中筛选条件的 `view` 的维度，再按会话去重。
+同一业务、应用和 `attributes.session.id` 对应一条会话记录。
 
-| 字段 | 状态 | 类型 | 描述 | 备注 |
-| --- | --- | --- | --- | --- |
-| `view_count` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | int | View 数量 | 同一会话内去重的逻辑 View 数。 |
-| `enter_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 入口路径 | 首条 `view` 的 `attributes.view.url_template`。 |
-| `exit_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 退出路径 | 最后一条 `view` 的 `attributes.view.url_template`。 |
-| `attributes.session.has_replay` | ![Deprecated](https://img.shields.io/badge/-deprecated-red) | boolean | 回放标记 | 当前 SDK 固定为 false。 |
-
-首尾均按 `view` 的开始时间排序，同一时刻以 View ID 排序。选中的 `view` 路径模板为空时保留空值。进行中会话的退出路径为最近一次观测值。
+| 字段                              | 状态                                                          | 类型      | 描述      | 备注                                            |
+| ------------------------------- | ----------------------------------------------------------- | ------- | ------- | --------------------------------------------- |
+| `view_count`                    | ![Stable](https://img.shields.io/badge/-stable-lightgreen)  | int     | View 数量 | 同一会话内去重的逻辑 View 数。                            |
+| `enter_url_template`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen)  | str     | 入口路径    | 首条 `view` 的 `attributes.view.url_template`。   |
+| `exit_url_template`             | ![Stable](https://img.shields.io/badge/-stable-lightgreen)  | str     | 退出路径    | 最后一条 `view` 的 `attributes.view.url_template`。 |
 
 ### c. view
 
-在同一业务和应用内，`attributes.session.id` 与 `attributes.view.id` 共同标识一次页面访问。每次页面访问只计一次 PV。
+在同一业务和应用内，`attributes.session.id` 与 `attributes.view.id` 共同标识一次页面访问，每次页面访问只计一次 PV。
 
 | 字段                                      | 状态                                                             | 类型     | 描述            | 备注                                                                                |
 | --------------------------------------- | -------------------------------------------------------------- | ------ | ------------- | --------------------------------------------------------------------------------- |
