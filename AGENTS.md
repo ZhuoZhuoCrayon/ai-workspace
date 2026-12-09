@@ -15,6 +15,7 @@
 - 对话语言：遵循注册表中 `self` 条目的 `language`，未配置时使用中文，进度说明和最终总结都适用。
 - 项目定位：项目目录通过 `python3 .agents/skills/project-mgr/scripts/registry.py path <key>` 获取。私有项目的键为 `private/<name>`。
 - 产出语言：commit message、代码注释、文档和 PR review 遵循目标项目的 `language`，规则见 `.agents/skills/project-mgr/`。
+- 技能读取：每次触发技能都重新读取其 `SKILL.md`，以当前版本为准。长会话中早先读到的内容可能已过期，不能凭记忆执行。
 
 ## 0x03 常用入口
 

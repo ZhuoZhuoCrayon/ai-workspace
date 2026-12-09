@@ -6,6 +6,8 @@ description: >
   用户只给出 PR 或本地变更、没有附带方案路径时也要使用：定位项目后，到该项目的 knowledge issues 中匹配关联方案。已经回写过的方案用 PR 链接定位；首次 review 用 diff 的一级目录和反复出现的模块、函数名回查 PLAN.md。不用 PR 标题，也不从标题或分支拆 story、bug 编号。
   用户已给出方案路径时直接采用该方案，并核对实现与方案一致性。review 结束时自动把版本锚点和本次确认的方案调整写回 PLAN.md。
   默认只输出对话草稿，仅在明确授权后发布 GitHub 评论。
+  每次使用都要重新读取本 SKILL.md，不沿用会话早先读到的版本。获得发布授权（如「评论上去」「发 review」「review 无需确认」）后，
+  存在 P0、阻塞问题或标题建议时必须以 REQUEST_CHANGES 提交，不得降级为 COMMENT。
 ---
 
 # Code Review
@@ -30,7 +32,7 @@ GitHub 写操作必须得到用户明确授权，包括评论、approve、reques
 
 | 用户意图 | 动作 |
 | --- | --- |
-| `评论到 PR` / `发 review` / `发到 PR` | 发布对应 inline / conversation 评论。 |
+| `评论到 PR` / `评论上去` / `发 review` / `发到 PR` | 发布评审及 inline / conversation 评论，评审事件按下方表格确定。 |
 | `Request Changes` / `请求修改` | 存在 P0、其他阻塞合入问题或标题建议时执行，标题建议的发布规则见「PR 标题」。 |
 | `Approve` / `通过` | 先输出复查结论，再执行 approve，默认 approve body 为 `LGTM`。 |
 
