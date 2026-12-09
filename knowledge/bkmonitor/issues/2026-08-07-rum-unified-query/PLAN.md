@@ -175,7 +175,7 @@ flowchart LR
 | 原始字段分析 | [a] Session：`span_type=session AND session.phase=start`<br />[b] View：`span_type=view AND view.phase=start` | 分析实体记录 |
 | 计算字段能力 | [a] `is_agg=false`<br />[b] `is_searchable=false`<br />[c] 消费端关闭计算字段操作入口 *[1]* | 按字段类型开放 |
 | 列表候选 | 按有效的 `attributes.session.id` 或 `attributes.view.id` 折叠全部匹配 Span | 直接分页查询层级表 |
-| 当前页补查 | [a] 按 ID 批量查询计数、最早开始、最晚结束和生命周期<br />[b] Session 补入口、出口及 View 去重数<br />[c] View 按指标取最新 Vital：同一指标 ID 先比 `vital.version` 再比 `end_time`，多个 ID 时取 `end_time` 最新的值 | 不补查 |
+| 当前页补查 | [a] 按 ID 批量查询计数、最早开始、最晚结束和生命周期；View 生命周期按无阶段及 `start`、`update`、`end` 分别折叠，再按 `(end_time, 阶段)` 取最新<br />[b] Session 补入口、出口及 View 去重数<br />[c] View 按指标取最新 Vital：同一指标 ID 先比 `vital.version` 再比 `end_time`，多个 ID 时取 `end_time` 最新的值 | 不补查 |
 | 关闭状态 | [a] 只由最新生命周期事件判断 `is_active`<br />[b] `end` 返回 `normal` 与结束时间<br />[c] 缺失状态与指标返回 `null` | 使用层级表结果 |
 
 - *[1] `start_time` 允许按匹配 Span 的时间排序；补查后的实体 `start_time` 取 `min(start_time)`，保持折叠分页顺序，不进行页内伪排序。*
@@ -717,7 +717,7 @@ def build(
 
 | 关联记录 | 过滤条件 | 选取 |
 | --- | --- | --- |
-| View 生命周期 | 同 View ID、`span_type=view` | 按 `view.version` 降序取最新一条 |
+| View 生命周期 | 同 View ID、`span_type=view` | 按 `end_time` 降序取最新快照，相同时按 `start < update < end` 取阶段靠后的快照，未知阶段排最前 |
 | Web Vitals | 同 View ID、`span_type=vital` | 同一指标 ID 先按 `vital.version`、再按 `end_time` 取最新，多个 ID 时取 `end_time` 最新的一条，与列表汇总同一口径 |
 | Session 生命周期 | 同 Session ID、`span_type=session` | `start` / `rotate` / `end` 全部保留，供结束判定 |
 
@@ -818,7 +818,7 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 
 | 节点 | 父节点 | 判定规则 |
 | --- | --- | --- |
-| View | -- | 按 `attributes.view.id` 去重，取 `min(attributes.view.version)` 的快照 |
+| View | -- | 按 `attributes.view.id` 去重，按 `(end_time, 阶段)` 取最早的快照作为节点 |
 | Action | View | `attributes.view.id` 相等，不因 `attributes.action.id` 挂到其他 Action |
 | Resource、Error、Long Task | Action、View | 同一 Session 和 View 内挂到 `attributes.action.ids` 命中的每个 Action，未命中时挂到 View |
 | 其他成员 | View | 直属 View，不按 Action ID 挂载 |
@@ -1767,13 +1767,15 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 | 未修改的原测试方法 | `8` | 方法源码与原文一致，保留既有类型诊断 |
 | 新增及功能变更代码 | `0` | 补齐类型契约和数据收窄，未使用强转或忽略标记消除诊断 |
 
-分组聚合直接引用指标表达式，避免外层 MIN / MAX 丢失 Session/View ID；编译层与真实 UQ 查询均已核对。补查聚合直接复用 `_statistics` 的时间窗口、表达式、结果合并和数值格式化，异常也沿用基类现有处理，不增加严格模式或单独的聚合执行层。
+分组聚合直接引用指标表达式，避免外层 MIN / MAX 丢失 Session/View ID；编译层与真实 UQ 查询均已核对。补查聚合只有一个窗口，直接调用 `_query_statistic_group`，复用保留期时间窗口、`merge_records` 和数值格式化，异常上抛到补查线程池。线程池用 `map_ignore_exception` 只丢弃失败任务的指标：计数任务成功且无分桶时补 `0`，失败时字段保留 `null`。
 
 
 ## 0x06 实施进展
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-09 13:00` | [a] 复查 [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 的 `2cbd726`，未发现阻塞问题，3 条未解决线程均已修复并 resolve<br />[b] 列表、详情和时间线统一按 `(end_time, 阶段)` 选取 View 快照，列表按阶段分别折叠后合并，每页 View 补查请求由 `8` 次增至 `11` 次<br />[c] 补查聚合改为直接分组查询，失败任务的计数保留 `null`，成功无分桶时补 `0`<br />[d] 本地依赖缺失，未运行测试，结论基于静态审查 |
+| `2026-12-08` | [a] [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 将 View 快照排序依据改为 `end_time`<br />[b] 复查复现了同一时刻的快照选择受输入顺序影响、列表计数补查失败显示为零两处问题 |
 | `2026-11-26 16:43` | [a] 复查 [#13500](https://github.com/TencentBlueKing/bk-monitor/pull/13500) 的 `066e27a`<br />[b] 资源详情前端依赖顶层 `phases`，合入前需恢复该字段，并在接口文档补齐 Service Worker 三组示例 |
 | `2026-11-26 10:43` | [a] [#13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) 后端复查通过（`8683b05a22fd`）<br />[b] 用 bkop 的 SDK `0.0.35-beta.14` 样本回放详情，707 条静态资源中 6 条确认命中 HTTP 缓存，其余 701 条返回 `null`<br />[c] 692 条 Long Task 的关联操作和类型均与上报一致<br />[d] 760 项回归通过，两个后端线程已解决 |
 | `2026-11-26 10:08` | [a] 复查 [#13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) 的 `48fad431db24`<br />[b] bkop 的 SDK `0.0.35-beta.14` 样本确认 Resource、Error、Custom 上报 `outcome.type`，Fetch / XHR 上报 `server.address`<br />[c] 当前详情仍读取已废弃的缓存命中字段<br />[d] Action 详情关联查询与 View 时间线跨 Action 计数尚待适配 |
@@ -1846,6 +1848,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
+| 🔄 | `feat/rum-remove-view-version/#1010158081141006292` | 移除 View 快照版本字段 | [TencentBlueKing/bk-monitor #13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) |
 | 🔄 | `feat/rum-resource-timing-groups/#1010158081140528674` | Resource 加载时序阶段分组 | [TencentBlueKing/bk-monitor #13500](https://github.com/TencentBlueKing/bk-monitor/pull/13500) |
 | 🔄 | `feat/rum-web-vitals-field-hover/#1010158081140477210` | Web Vitals 列表表头显示简称并返回字段 Hover | [TencentBlueKing/bk-monitor #13453](https://github.com/TencentBlueKing/bk-monitor/pull/13453) |
 | ✅ | `feat/rum-to-new-sdk/#1010158081140387781` | 适配新版 RUM SDK 字段协议，迁移废弃字段引用，Vital 按版本选取 | [TencentBlueKing/bk-monitor #13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) |
