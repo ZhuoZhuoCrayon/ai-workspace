@@ -192,8 +192,8 @@ updated: 2026-12-04
 | 停留时长 | **从页面打开算起，包含后台时间。**<br>同一应用、`attributes.session.id`、`attributes.view.id` 下，时长（ms）= 所取快照的 `start_time`（μs）÷ 1,000 − `attributes.view.started_at`（ms）。<br>[a] 已收到 `end`：取结束快照，显示最终值，如「2.83 min」。<br>[b] 未收到 `end`：取 `start_time` 最大的快照计算时长，随新快照更新。<br>[c] 缺少起点或结果为负时显示「—」，结果为零时显示「0 ms」。 |
 | 停留状态 | **按本次访问的 `attributes.view.phase` 显示。**<br>[a] 已收到 `end`：显示灰色「已离开」，迟到的 `start` 或 `update` 不改变状态。<br>[b] 仅收到 `start` 或 `update`：显示绿色「活跃」，悬停显示「截至 HH:mm:ss 的上报状态」，时间取最新快照的 `start_time`。                                                                                                              |
 
-| 新版详情 | 期望详情 |
-| --- | --- |
+| 新版详情                                                                         | 期望详情                                                                                                 |
+| ---------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
 | [![页面访问、访问概况与 Web Vitals](images/current-view.png)](images/current-view.png) | [![完整 URL、页面加载类型、带停留状态的访问概况、Web Vitals 和页面加载时序](images/proposal-view.png)](images/proposal-view.png) |
 
 ## 0x06 Vital

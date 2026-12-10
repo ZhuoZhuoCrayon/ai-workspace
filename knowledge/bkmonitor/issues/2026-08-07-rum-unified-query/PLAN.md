@@ -4,7 +4,7 @@ tags: [rum, apm, query, span, view, session, factory, unify-query, semconv]
 issue: ./README.md
 description: 通过统一 Target、查询基类、Level 工厂和语义字段目录收敛 RUM 与 APM 查询
 created: 2026-08-07
-updated: 2026-11-26
+updated: 2026-12-10
 ---
 
 # RUM 分层统一查询 —— 实施方案
@@ -666,10 +666,11 @@ assert SpanSpec.from_field("events.name").get_full_field_name() == "events.name"
 建议收敛成 **Handler 准备数据，Builder 组装协议**。
 
 ```text
-SpanLevelHandler.record_detail(record_id)
-  ├─ self.query.query_list(...)          # 查询主 Span
-  ├─ self._query_related_spans(span)     # View 才补查生命周期和 Vital
-  └─ span_builder.build(span, related_spans)
+BaseRumLevelHandler.record_detail(record_id)
+  ├─ self.query.query_detail(record_id)   # 查询主记录
+  ├─ self._query_related_spans(span)      # View / Session 补查关联生命周期与指标
+  ├─ self._query_session_summary(span)    # Session 复用预计算或同口径聚合指标
+  └─ span_builder.build(span, related_spans, summary=summary)
 ```
 
 Builder 全部放在 `packages/rum_web/handlers/builder/span/`，接口骨架：
@@ -693,48 +694,44 @@ BUILDERS = {
     "error": ErrorSpanBuilder,
     "vital": VitalSpanBuilder,
     "view": ViewSpanBuilder,
+    "session": SessionSpanBuilder,
+    "websocket": WebSocketSpanBuilder,
 }
 
 
 def build(
     span: dict[str, Any],
     related_spans: Sequence[dict[str, Any]] = (),
+    summary: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     builder = BUILDERS.get(
         get_value(span, "attributes.span_type"), SpanBuilder
     )
+    if summary is not None and builder is SessionSpanBuilder:
+        return SessionSpanBuilder.process(span, related_spans, summary=summary)
     return builder.process(span, related_spans)
 ```
 
 | 位置                                      | 职责                                               |
 | --------------------------------------- | ------------------------------------------------ |
-| `SpanLevelHandler.record_detail`        | 查询主 Span，处理记录不存在，调用 `build`                      |
-| `SpanLevelHandler._query_related_spans` | 使用 `self.query.query_list` 查询关联记录，返回平铺的 Span 列表  |
+| `BaseRumLevelHandler.record_detail`     | 查询主记录，处理记录不存在，准备关联记录与会话汇总后调用 `build` |
+| `BaseRumLevelHandler._query_related_spans` | 使用 `self.query.raw_query.query_list` 查询关联记录，返回平铺的 Span 列表 |
+| `SessionQuery.query_summary`            | 有预计算表时直读单行，降级时复用 `MAX(end_time)`、`_build_span_count_task` 与 `_build_js_error_count_task` |
 | `SpanBuilder.process`                   | 组装 `origin_data`、`span_id`、`overview`、`sections` |
 | 各类型 Builder                             | 按 `PLAN.md` 构造对应区块、评级配置及加载时序                     |
 
-`_query_related_spans` 仅对 View 执行：
+`_query_related_spans` 按 Builder 声明的业务 ID 与 Span 类型执行：
 
 | 关联记录 | 过滤条件 | 选取 |
 | --- | --- | --- |
 | View 生命周期 | 同 View ID、`span_type=view` | 按 `end_time` 降序取最新快照，相同时按 `start < update < end` 取阶段靠后的快照，未知阶段排最前 |
 | Web Vitals | 同 View ID、`span_type=vital` | 同一指标 ID 先按 `vital.version`、再按 `end_time` 取最新，多个 ID 时取 `end_time` 最新的一条，与列表汇总同一口径 |
-| Session 生命周期 | 同 Session ID、`span_type=session` | `start` / `rotate` / `end` 全部保留，供结束判定 |
+| Session 详情关联 | 同 Session ID、`span_type IN (session, view)` | `session` 取起止与最新快照，`view` 按 `start_time` 排序计算入口页、退出页与去重 `view_count` |
 
-- *[1] View 和 Vital 按全局唯一的 View ID 定位，不追加 Session 条件。Session 生命周期按主记录的 `attributes.session.id` 另查。*
+- *[1] View 和 Vital 按全局唯一的 View ID 定位，不追加 Session 条件。*
 - *[2] 关联查询不指定时间边界，由查询层按保留期补齐窗口；其他类型返回空列表。*
 - *[3] `ViewSpanBuilder` 用最新快照构造展示数据，`origin_data`、`span_id` 保留主记录。*
-- *[4] Builder 不持有 Query，不引入 Context；计数和影响面仍由 `statistics` 获取。字段访问复用轻量取值函数，协议与计算公式直接遵循 `PLAN.md`，不在草稿重复维护。*
-- *[5] Session 关联结果只参与 `display.view.close_state`，不覆盖 View 快照字段，也不生成 Session 节点。*
-
-结束判定落点：
-
-| 变更点 | 目标 |
-| --- | --- |
-| **[Add]** `display.view.close_state` | `ViewSpanBuilder._prepare_flatten_data` 按 View 结束判定协议写入 |
-| **[Add]** `semconv` 虚拟字段 | `display.view.close_state` 进入字段目录，声明枚举别名 |
-| **[Add]** `key_info.duration` 副文案 | 前端按 `close_state` 映射「页面关闭」等标签，负停留展示为 `0` |
-| **[Keep]** 时间线 `end_time` | 无 `phase=end` 时仍为 `null`，不用 `15 min` / `4 h` 补造结束时刻 |
+- *[4] `packages/rum_web/handlers/builder/lifecycle.py` 统一收敛 `session_time_range`、`view_time_range` 与 `resolve_lifecycle`，时间线、Session 详情与 View 详情共用微秒级 `duration` 和布尔型 `is_active`（含 4 小时超时判定）。*
 
 ### i. Timeline Builder
 
@@ -994,6 +991,8 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 
 复合配置附在 `span_name`、`attributes.view.url_template`、`virtual.browser`、`attributes.error.source`、`attributes.resource.size` 上；Session 的会话配置附在 `attributes.session.id`。页面与环境配置跨视角复用，资源获取方式直接引用 `attributes.resource.delivery_type`。`show_if` 同一字段的候选值取 OR，不同字段取 AND。
 
+在 `span_name` 列，状态码徽标仅在 `xhr`、`fetch` 和 `iframe` 资源上报 `attributes.http.response.status_code` 时展示。请求方法徽标仅在 `xhr` 和 `fetch` 资源上展示。
+
 `list_records` 返回扁平原值和后台计算的虚拟值，由前端根据 `extra_config.composite` 组装单元格：
 
 ```json
@@ -1015,7 +1014,7 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 
 #### 0）通用
 
-Resource 加载时序在 `data.phases` 保留按原顺序排列的阶段，同时通过 `data.groups[].phases` 提供分组。两处阶段共用时间起点、单位和 Hover 定义。
+Resource 加载时序统一通过 `data.groups[].phases` 输出阶段分组，并在 `data.resource_transfer` 返回发起方式、获取方式、协议、阻塞状态与字节大小。
 
 Resource `loading_timing` 优先用 `attributes.resource.timing.*`（相对 timeOrigin 的时间点）按 A→E 匹配瀑布图，阶段起点再换成相对 `start_time` 的偏移。`start_time` 或 `response_end` 缺失时，回退到旧 `attributes.resource.*.start / duration`（相对 `entry.startTime` 的偏移）；旧偏移不能送进 TimingLayout。新区间 `end <= start` 时整段省略，不混用两套字段。
 
@@ -1065,9 +1064,10 @@ flowchart TD
   "overview": {
     "title": "POST /api/orders",
     "badges": [
-      {"field_name": "elapsed_time", "value": 128000},
+      {"field_name": "attributes.http.request.method", "value": "POST"},
+      {"field_name": "attributes.http.response.status_code", "value": 200},
       {"field_name": "attributes.resource.type", "value": "fetch"},
-      {"field_name": "attributes.http.response.status_code", "value": 200}
+      {"field_name": "elapsed_time", "value": 128000}
     ],
     "items": [
       {
@@ -1077,9 +1077,9 @@ flowchart TD
 	    "alias": "Resource(fetch)"
 	  },
       {"field_name": "app_name", "value": "bkop"},
+      {"field_name": "display.service", "field_alias": "服务", "value": "bk-service@1.2.0"},
       {"field_name": "attributes.view.url_template", "value": "/order/submit"},
-      {"field_name": "attributes.session.id", "value": "sess-001"},
-      {"field_name": "attributes.view.id", "value": "view-001"},
+      {"field_name": "display.terminal", "field_alias": "终端", "value": "Edge 120 · Windows"},
       {"field_name": "start_time", "value": 1788451565200000},
       {"field_name": "end_time", "value": 1788451565328000},
       {"field_name": "attributes.user.id", "value": "user-001"},
@@ -1087,6 +1087,15 @@ flowchart TD
     ]
   },
   "sections": [
+    {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "attributes.url.full", "value": "https://example.com/api/orders"},
+        {"field_name": "attributes.url.template", "value": "/api/orders"},
+        {"field_name": "attributes.server.address", "value": "example.com"}
+      ]
+    },
     {
       "key": "key_info",
       "type": "summary_cards",
@@ -1114,14 +1123,37 @@ flowchart TD
       "data": {
         "unit": "ms",
         "total_duration": 100,
-        "phases": [
-          {"key": "redirect", "alias": "重定向", "start": 0, "duration": 10},
-          {"key": "prepare", "alias": "发起前等待", "start": 10, "duration": 5},
-          {"key": "dns", "alias": "DNS", "start": 15, "duration": 5},
-          {"key": "connect", "alias": "连接建立", "start": 20, "duration": 8},
-          {"key": "tls", "alias": "TLS", "start": 28, "duration": 7},
-          {"key": "first_byte", "alias": "等待首字节", "start": 35, "duration": 45},
-          {"key": "download", "alias": "内容下载", "start": 80, "duration": 20}
+        "groups": [
+          {
+            "alias": "资源调度",
+            "phases": [
+              {"key": "redirect", "alias": "重定向", "start": 0, "duration": 10},
+              {"key": "prepare", "alias": "发起前等待", "start": 10, "duration": 5}
+            ]
+          },
+          {
+            "alias": "连接阶段",
+            "phases": [
+              {"key": "dns", "alias": "DNS", "start": 15, "duration": 5},
+              {"key": "connect", "alias": "连接建立", "start": 20, "duration": 8},
+              {"key": "tls", "alias": "TLS", "start": 28, "duration": 7}
+            ]
+          },
+          {
+            "alias": "Request / Response",
+            "phases": [
+              {"key": "first_byte", "alias": "等待首字节", "start": 35, "duration": 45},
+              {"key": "download", "alias": "内容下载", "start": 80, "duration": 20}
+            ]
+          }
+        ],
+        "resource_transfer": [
+          {"field_name": "attributes.resource.initiator_type", "value": "fetch"},
+          {"field_name": "attributes.resource.delivery_type", "value": "other"},
+          {"field_name": "attributes.resource.protocol", "value": "h2"},
+          {"field_name": "attributes.resource.transfer_size", "value": 3260},
+          {"field_name": "attributes.resource.encoded_body_size", "value": 3120},
+          {"field_name": "attributes.resource.size", "value": 8420}
         ]
       }
     }
@@ -1146,6 +1178,14 @@ flowchart TD
     "items": []
   },
   "sections": [
+    {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "attributes.url.full", "value": "https://example.com/static/img/db.svg"},
+        {"field_name": "attributes.url.template", "value": "/static/img/db.svg"}
+      ]
+    },
     {
       "key": "key_info",
       "type": "summary_cards",
@@ -1194,12 +1234,26 @@ flowchart TD
     "title": "click .submit-btn",
     "badges": [
       {"field_name": "elapsed_time", "value": 432000},
-      {"field_name": "attributes.action.type", "value": "click"}
+      {"field_name": "attributes.action.type", "value": "click"},
+      {"field_name": "attributes.action.frustration.type", "value": ["rage_click"]},
+      {"field_name": "status.code", "value": 1}
     ],
     // 省略，同 Resource。
     "items": []
   },
   "sections": [
+    {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "attributes.action.type", "value": "click"},
+        {"field_name": "attributes.action.id", "value": "act-001"},
+        {"field_name": "attributes.action.target.name", "value": ".submit-btn"},
+        {"field_name": "attributes.action.target.tag", "value": "button"},
+        {"field_name": "attributes.action.target.selector", "value": "form > button.submit-btn"},
+        {"field_name": "attributes.action.end_reason", "value": "activity_end"}
+      ]
+    },
     {
       "key": "key_info",
       "type": "summary_cards",
@@ -1242,6 +1296,16 @@ flowchart TD
   },
   "sections": [
     {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "elapsed_time", "value": 123500},
+        {"field_name": "attributes.long_task.blocking_duration", "value": 42.5},
+        {"field_name": "attributes.long_task.entry_type", "value": "long-animation-frame"},
+        {"field_name": "attributes.action.ids", "value": ["xxxxxx"]}
+      ]
+    },
+    {
       "key": "key_info",
       "type": "summary_cards",
       "data": {
@@ -1276,11 +1340,23 @@ flowchart TD
   "span_id": "9d199175096474e4",
   "overview": {
     "title": "TypeError: Cannot read properties of undefined (reading 'name')",
-    "badges": [],
+    "badges": [{"field_name": "events.attributes.exception.type", "value": "TypeError"}],
     // 省略，同 Resource。
     "items": []
   },
   "sections": [
+    {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "attributes.error.source", "value": "window.error"},
+        {
+          "field_name": "display.error.location",
+          "field_alias": "错误位置",
+          "value": "https://example.com/static/js/app.js:9:654249"
+        }
+      ]
+    },
     {
       "key": "key_info",
       "type": "summary_cards",
@@ -1297,7 +1373,8 @@ flowchart TD
 }
 ```
 
-*[1] Error Span 是瞬时事件，`elapsed_time` 恒为 `0`，概览不展示耗时徽标。*
+- *[1] Error Span 是瞬时事件，概览徽标展示主异常类型 `events.attributes.exception.type`，不展示耗时徽标。*
+- *[2] `key_info_list` 按 `attributes.error.source` 输出对应关键项：`resource` 输出 `attributes.url.full`，`csp` 输出有效指令、违规目标与处置方式，`blank_screen` 输出白屏原因、空白点数量、有效采样点数与白屏 ID，其余来源输出 `display.error.location`。*
 
 异步拉取的「关键信息」「影响面统计」：
 
@@ -1308,7 +1385,7 @@ flowchart TD
 | 影响会话数   | `statistics` | `distinct(attributes.session.id)` |                                              |
 | 24 小时趋势 | `statistics` | `count(attributes.span_type)`     | `interval=3600`（按 1h 分桶）                     |
 
-* *[1] 统一过滤条件：`attributes.code.lineno: "xx" AND attributes.code.filepath: "xxx" AND attributes.code.column: "xxx" AND events.attributes.exception.type: "xxx" AND attributes.span_type: "error"`。*
+* *[1] 统一过滤条件包含 `attributes.span_type = error` 与当前 `attributes.error.source`，并按来源追加同错匹配字段（`resource` 匹配 `attributes.url.template`，`csp` 匹配有效指令与处置方式，`blank_screen` 匹配阶段与原因，代码异常匹配异常类型、错误位置或消息）。*
 * *[2] 影响面统计查询时间范围：[end_time - 1d, end_time + 1d]。*
 * *[3] 24 小时趋势查询时间范围：[end_time - 1d, end_time]。*
 
@@ -1387,7 +1464,10 @@ flowchart TD
   "span_id": "34e3b6ff1943346c",
   "overview": {
     "title": "view-001",
-    "badges": [{"field_name": "display.view.duration", "field_unit": "ms", "value": 60300}],
+    "badges": [
+      {"field_name": "duration", "value": 60300000},
+      {"field_name": "is_active", "value": false}
+    ],
     "items": [
       {
 	    "field_name": "display.span_type",
@@ -1396,13 +1476,13 @@ flowchart TD
 	    "alias": "View"
 	  },
       {"field_name": "app_name", "value": "bkop"},
+      {"field_name": "display.service", "field_alias": "服务", "value": "bk-service@1.2.0"},
       {"field_name": "attributes.view.url_template", "value": "/order/submit"},
       {
         "field_name": "attributes.view.previous_url_template",
         "value": "/product/:id/"
       },
-      {"field_name": "attributes.session.id", "value": "sess-001"},
-      {"field_name": "attributes.view.id", "value": "view-001"},
+      {"field_name": "display.terminal", "field_alias": "终端", "value": "Edge 120 · Windows"},
       {"field_name": "start_time", "value": 1788451565200000},
       {"field_name": "end_time", "value": 1788451625500000},
       {"field_name": "attributes.user.id", "value": "user-001"},
@@ -1411,10 +1491,18 @@ flowchart TD
   },
   "sections": [
     {
+      "key": "key_info_list",
+      "type": "key_value_list",
+      "items": [
+        {"field_name": "attributes.view.url", "value": "https://example.com/order/submit"},
+        {"field_name": "attributes.view.loading_type", "value": "initial_load"}
+      ]
+    },
+    {
       "key": "key_info",
       "type": "summary_cards",
       "data": {
-        "duration": {"display.view.duration": 60300},
+        "duration": {"duration": 60300000, "is_active": false},
         "loading": {
           "attributes.view.loading_time": 200,
           "attributes.view.loading_time_source": "auto",
@@ -1482,48 +1570,23 @@ flowchart TD
       "data": {
         "unit": "ms",
         "total_duration": 200,
-        "phases": [
+        "groups": [
           {
-            "key": "prepare",
-            "alias": "浏览器准备",
-            "start": 0,
-            "duration": 1.2
+            "alias": "TTFB 分解",
+            "phases": [
+              {"key": "prepare", "alias": "发起前等待", "start": 0, "duration": 1.2},
+              {"key": "dns", "alias": "DNS 查询", "start": 3.8, "duration": 4.2},
+              {"key": "connect", "alias": "建立连接", "start": 8, "duration": 10},
+              {"key": "first_byte", "alias": "等待首字节", "start": 18, "duration": 83.7}
+            ]
           },
           {
-            "key": "dns",
-            "alias": "DNS 查询",
-            "start": 4.2,
-            "duration": 3.8
-          },
-          {
-            "key": "connect",
-            "alias": "网络连接建立",
-            "start": 8,
-            "duration": 10
-          },
-          {
-            "key": "first_byte",
-            "alias": "等待首字节",
-            "start": 18,
-            "duration": 83.7
-          },
-          {
-            "key": "dom_processing",
-            "alias": "内容传输与 DOM 处理",
-            "start": 101.7,
-            "duration": 38.3
-          },
-          {
-            "key": "resource_load",
-            "alias": "剩余资源加载",
-            "start": 140,
-            "duration": 35
-          },
-          {
-            "key": "page_stable",
-            "alias": "页面趋于稳定",
-            "start": 175,
-            "duration": 25
+            "alias": "页面加载",
+            "phases": [
+              {"key": "dom_processing", "alias": "DOM 解析", "start": 101.7, "duration": 38.3},
+              {"key": "resource_load", "alias": "资源加载", "start": 140, "duration": 35},
+              {"key": "page_stable", "alias": "页面趋于稳定", "start": 175, "duration": 25}
+            ]
           }
         ],
         "markers": [
@@ -1588,17 +1651,17 @@ flowchart TD
 - *[3] 查询时间范围：[end_time - 1d, end_time + 1d]。*
 - *[4] 除 `view`、`session` 外，其他 Span 类型均可通过 `attributes.span_type` 等值过滤，统计当前 View 下对应类型的数量。*
 
-View Span 关联信息获取（后端）：
+View 与 Session 关联信息获取（后端）：
 
 | 补齐信息       | 额外过滤条件                                                             | 补齐字段                                                                                                                                                                                  |
 | :--------- | ------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| View 生命周期  | `attributes.span_type: view AND attributes.view.id: {当前 View ID}`  | [a] 头部时间：`end_time` 和 `display.view.duration`<br />[b] 加载字段：`attributes.view` 下的 `loading_time`、`loading_time_source`、`loading_type`、`first_byte`、`dom_content_loaded`、`dom_complete` 和 `load_event` |
+| View 生命周期  | `attributes.span_type: view AND attributes.view.id: {当前 View ID}`  | [a] 头部时间与状态：`start_time`、`end_time`、`duration`（微秒）和 `is_active`<br />[b] 加载字段：`attributes.view` 下的 `loading_time`、`loading_time_source`、`loading_type`、`first_byte`、`dom_content_loaded`、`dom_complete` 和 `load_event` |
 | Web Vitals | `attributes.span_type: vital AND attributes.view.id: {当前 View ID}` | TTFB 四段耗时，以及 FCP、LCP、INP 和 CLS 的 `attributes.vital.value`                                                                                                                              |
-| Session 生命周期 | `attributes.span_type: session AND attributes.session.id: {当前 Session ID}` | `display.view.close_state` 所需的 `start` / `rotate` / `end` 时刻 |
+| Session 详情汇总 | `attributes.session.id: {当前 Session ID}` | [a] 生命周期：`start_time`、`end_time`、`duration`（微秒）、`is_active`、`enter_url_template`、`exit_url_template`<br />[b] 统计指标：`view_count`、`action_count`、`request_count`、`request_error_count`、`js_error_count`（优先读预计算表，降级复用列表聚合任务） |
 
 * *[1] `origin_data` 和 `span_id` 保留主记录，补齐字段只覆盖展示值。*
-* *[2] View 生命周期 Span 是瞬时快照，`start_time` 等于上报时刻，`elapsed_time` 恒为 `0`，因此概览徽标使用 `display.view.duration`，通过 `field_unit` 声明毫秒，由前端格式化。*
-* *[3] 概览 `start_time` 取 `attributes.view.started_at`（毫秒）换算的微秒值，`display.view.duration` 为最新快照 `end_time` 与导航开始的差值，未取得 `phase=end` 时仅表示已观测时长。结束语义见 View 结束判定，不从停留时长反推。*
+* *[2] Session 与 View 概览徽标和停留卡片统一复用标准字段 `duration`（微秒）与 `is_active`。*
+* *[3] WebSocket 详情由 `WebSocketSpanBuilder` 构造，概览徽标返回 `elapsed_time` 与 `attributes.websocket.phase`，`key_info_list` 按阶段补充错误阶段或关闭码、握手标志与关闭原因。*
 
 ### h. Hover
 
@@ -1631,9 +1694,9 @@ View Span 关联信息获取（后端）：
 
 | 对象 | Hover 落点 | 约束 |
 | --- | --- | --- |
-| Web Vitals 列表表头 | `view_config.fields[].extra_config.hover` | [a] 覆盖 Span 层级的 `LCP` 等根级字段和 View 层级的 `web_vitals.*`<br />[b] 与详情的 Web Vital 共用定义，其他字段不返回 |
-| Resource 加载阶段 | `sections.loading_timing.data.phases[].hover` | [a] 按语义键取值<br />[b] `prepare` 是 C / D / E 共用文案，用「可能包含」覆盖缓存、连接复用等场景，不按单条色条改写 |
-| View 加载阶段 | `sections.loading_timing.data.phases[].hover` | 阶段缺失时随阶段一起省略。 |
+| 核心语义字段 | `view_config.fields[].extra_config.hover` | [a] 覆盖 Web Vitals 及具备明确枚举、简写或特殊单位的核心字段（枚举项释义按 `\n` 换行）<br />[b] 持续时长、起止时间、屏幕尺寸、用户 ID 等直观字段不返回 `hover` |
+| Resource 加载阶段 | `sections.loading_timing.data.groups[].phases[].hover` | [a] 按语义键取值<br />[b] `prepare` 是 C / D / E 共用文案，用「可能包含」覆盖缓存、连接复用等场景，不按单条色条改写 |
+| View 加载阶段 | `sections.loading_timing.data.groups[].phases[].hover` | 阶段缺失时随阶段一起省略。 |
 | View 指标标记 | `sections.loading_timing.data.markers[].hover` | TTFB、FCP、LCP 与 `web_vitals` 使用同一指标定义。 |
 | View 累计里程碑 | `sections.loading_timing.data.milestones[].hover` | 覆盖 DOM Complete、Load Event 和页面稳定。 |
 | Web Vital | `sections.web_vitals.data.<metric>.hover`、`sections.vital_rating.data.hover` | TTFB、FCP、LCP、INP 和 CLS 共用定义。 |
@@ -1774,8 +1837,10 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-10 15:00` | [a] 交付新版详情基础信息协议 [#13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772)（提交 `5f0a2d623eb11a312f2ce1d406da4f2fec554a46`），新增 `key_value_list` 区块、`WebSocketSpanBuilder` 与 `resource_transfer`，`waterfall` 统一输出 `groups[].phases`<br />[b] 抽出 `lifecycle.py` 统一时间线与 Session、View 详情的微秒级 `duration` 和 `is_active`<br />[c] Session 详情通过 `SessionQuery.query_summary` 复用预计算或列表聚合指标（含 `js_error_count`）<br />[d] `semconv/rum` 补齐白屏、CSP、WebSocket 字段与核心字段 `hover`，更新 `search.md`，996 项单元测试、Ruff、提交检查与 44 个文件的 PreCI 扫描通过 |
 | `2026-12-09 13:00` | [a] 复查 [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 的 `2cbd726`，未发现阻塞问题，3 条未解决线程均已修复并 resolve<br />[b] 列表、详情和时间线统一按 `(end_time, 阶段)` 选取 View 快照，列表按阶段分别折叠后合并，每页 View 补查请求由 `8` 次增至 `11` 次<br />[c] 补查聚合改为直接分组查询，失败任务的计数保留 `null`，成功无分桶时补 `0`<br />[d] 本地依赖缺失，未运行测试，结论基于静态审查 |
 | `2026-12-08` | [a] [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 将 View 快照排序依据改为 `end_time`<br />[b] 复查复现了同一时刻的快照选择受输入顺序影响、列表计数补查失败显示为零两处问题 |
+| `2026-12-02 17:00` | [a] `iframe` 状态码修复通过 669 项 RUM 后端测试、13 个列表渲染场景、提交检查与 PreCI 扫描<br />[b] 提交 `ee728d6790` 已推送至 [#13602](https://github.com/TencentBlueKing/bk-monitor/pull/13602) |
 | `2026-11-26 16:43` | [a] 复查 [#13500](https://github.com/TencentBlueKing/bk-monitor/pull/13500) 的 `066e27a`<br />[b] 资源详情前端依赖顶层 `phases`，合入前需恢复该字段，并在接口文档补齐 Service Worker 三组示例 |
 | `2026-11-26 10:43` | [a] [#13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) 后端复查通过（`8683b05a22fd`）<br />[b] 用 bkop 的 SDK `0.0.35-beta.14` 样本回放详情，707 条静态资源中 6 条确认命中 HTTP 缓存，其余 701 条返回 `null`<br />[c] 692 条 Long Task 的关联操作和类型均与上报一致<br />[d] 760 项回归通过，两个后端线程已解决 |
 | `2026-11-26 10:08` | [a] 复查 [#13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) 的 `48fad431db24`<br />[b] bkop 的 SDK `0.0.35-beta.14` 样本确认 Resource、Error、Custom 上报 `outcome.type`，Fetch / XHR 上报 `server.address`<br />[c] 当前详情仍读取已废弃的缓存命中字段<br />[d] Action 详情关联查询与 View 时间线跨 Action 计数尚待适配 |
@@ -1848,31 +1913,34 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
-| 🔄 | `feat/rum-remove-view-version/#1010158081141006292` | 移除 View 快照版本字段 | [TencentBlueKing/bk-monitor #13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) |
-| 🔄 | `feat/rum-resource-timing-groups/#1010158081140528674` | Resource 加载时序阶段分组 | [TencentBlueKing/bk-monitor #13500](https://github.com/TencentBlueKing/bk-monitor/pull/13500) |
-| 🔄 | `feat/rum-web-vitals-field-hover/#1010158081140477210` | Web Vitals 列表表头显示简称并返回字段 Hover | [TencentBlueKing/bk-monitor #13453](https://github.com/TencentBlueKing/bk-monitor/pull/13453) |
+| 🔄 | `feat/rum-detail-basic-info/#1010158081141082961` | RUM 详情接口适配新版基础信息展示 | [TencentBlueKing/bk-monitor #13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772) |
+| ✅ | `feat/rum-remove-view-version/#1010158081141006292` | 移除 View 快照版本字段 | [TencentBlueKing/bk-monitor #13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) |
+| ✅ | `fix/rum-resource-status-badge/#1010158081167230347` | RUM Span 列表展示 iframe 资源上报的 HTTP 状态码 | [TencentBlueKing/bk-monitor #13602](https://github.com/TencentBlueKing/bk-monitor/pull/13602) |
+| ✅ | `feat/rum-id-query-ignore-time-range/#1010158081140748185` | RUM 精确 ID 检索使用应用保留期 | [TencentBlueKing/bk-monitor #13591](https://github.com/TencentBlueKing/bk-monitor/pull/13591) |
+| ✅ | `feat/rum-resource-timing-groups/#1010158081140528674` | Resource 加载时序阶段分组 | [TencentBlueKing/bk-monitor #13500](https://github.com/TencentBlueKing/bk-monitor/pull/13500) |
+| ✅ | `feat/rum-web-vitals-field-hover/#1010158081140477210` | Web Vitals 列表表头显示简称并返回字段 Hover | [TencentBlueKing/bk-monitor #13453](https://github.com/TencentBlueKing/bk-monitor/pull/13453) |
 | ✅ | `feat/rum-to-new-sdk/#1010158081140387781` | 适配新版 RUM SDK 字段协议，迁移废弃字段引用，Vital 按版本选取 | [TencentBlueKing/bk-monitor #13430](https://github.com/TencentBlueKing/bk-monitor/pull/13430) |
-| 🔄 | `feat/adapt-rum-waterfall-to-new-sdk/#1010158081140245676` | View 与 Resource 详情兼容新版 SDK 的浏览器原始时间点 | [TencentBlueKing/bk-monitor #13354](https://github.com/TencentBlueKing/bk-monitor/pull/13354) |
-| 🔄 | `feat/rum-search-overview/#1010158081140241770` | 三个视角的检索总数与时间趋势 | [TencentBlueKing/bk-monitor #13336](https://github.com/TencentBlueKing/bk-monitor/pull/13336) |
+| ✅ | `feat/adapt-rum-waterfall-to-new-sdk/#1010158081140245676` | View 与 Resource 详情兼容新版 SDK 的浏览器原始时间点 | [TencentBlueKing/bk-monitor #13354](https://github.com/TencentBlueKing/bk-monitor/pull/13354) |
+| ✅ | `feat/rum-search-overview/#1010158081140241770` | 三个视角的检索总数与时间趋势 | [TencentBlueKing/bk-monitor #13336](https://github.com/TencentBlueKing/bk-monitor/pull/13336) |
 | ✅ | `feat/rum-network-quality-labels/#1010158081139982713` | 虚拟字段查询、复合列协议与字段值展示 | [TencentBlueKing/bk-monitor #13219](https://github.com/TencentBlueKing/bk-monitor/pull/13219) |
-| 🔄 | `codex/rum-span-default-fields/#1010158081139982713` | Span 默认列与常驻筛选调整 | [TencentBlueKing/bk-monitor #13332](https://github.com/TencentBlueKing/bk-monitor/pull/13332) |
-| 🔄 | `feat/rum-session-duration-status/#1010158081139909065` | Session / View 时间线统一起止时间和状态 | [TencentBlueKing/bk-monitor #13179](https://github.com/TencentBlueKing/bk-monitor/pull/13179) |
-| 🔄 | `feat/rum-session-view-query/#1010158081139526191` | Session / View 降级列表及字段分析 | [TencentBlueKing/bk-monitor #13018](https://github.com/TencentBlueKing/bk-monitor/pull/13018) |
+| ✅ | `codex/rum-span-default-fields/#1010158081139982713` | Span 默认列与常驻筛选调整 | [TencentBlueKing/bk-monitor #13332](https://github.com/TencentBlueKing/bk-monitor/pull/13332) |
+| ✅ | `feat/rum-session-duration-status/#1010158081139909065` | Session / View 时间线统一起止时间和状态 | [TencentBlueKing/bk-monitor #13179](https://github.com/TencentBlueKing/bk-monitor/pull/13179) |
+| ✅ | `feat/rum-session-view-query/#1010158081139526191` | Session / View 降级列表及字段分析 | [TencentBlueKing/bk-monitor #13018](https://github.com/TencentBlueKing/bk-monitor/pull/13018) |
 | ✅ | `feat/rum_base_search_module/#1010158081136933145` | 里程碑 0：提供 RUM 基础检索模块 | [TencentBlueKing/bk-monitor #11838](https://github.com/TencentBlueKing/bk-monitor/pull/11838) |
 | ✅ | `feat/rum_base_query_fields/#1010158081136920078` | 里程碑 1：提供 RUM 字段元数据查询（`query_fields`） | [TencentBlueKing/bk-monitor #11840](https://github.com/TencentBlueKing/bk-monitor/pull/11840) |
 | ✅ | `feat/rum_span_list_api/#1010158081137033151`<br />`feat/rum_view_config_add_span_type_display_fields/#1010158081137385339`<br />`feat/rum_view_config_api_add_span_type_display_fields/#1010158081137396316` | 里程碑 2：提供 RUM Span 列表类接口（`list_records`、`view_config`、`get_fields_option_values`、`generate_query_string`） *[1]* | [TencentBlueKing/bk-monitor #11887](https://github.com/TencentBlueKing/bk-monitor/pull/11887)<br />[TencentBlueKing/bk-monitor #12086](https://github.com/TencentBlueKing/bk-monitor/pull/12086)<br />[TencentBlueKing/bk-monitor #12094](https://github.com/TencentBlueKing/bk-monitor/pull/12094) |
 | ✅ | — | 里程碑 3：提供 RUM Span 分析类接口（`field_topk`、`field_statistics_info`、`field_statistics_graph`、`download_topk`） *[1]* | — |
-| 🔄 | `feat/rum-field-statistics/#1010158081140776370` | RUM 字段分布连续下钻修复 | [TencentBlueKing/bk-monitor #13593](https://github.com/TencentBlueKing/bk-monitor/pull/13593) |
-| 🔄 | `feat/rum-byte-bucket-widths/#1010158081140829295` | RUM 字节字段分桶宽度对齐二进制单位 | [TencentBlueKing/bk-monitor #13629](https://github.com/TencentBlueKing/bk-monitor/pull/13629) |
+| ✅ | `feat/rum-field-statistics/#1010158081140776370` | RUM 字段分布连续下钻修复 | [TencentBlueKing/bk-monitor #13593](https://github.com/TencentBlueKing/bk-monitor/pull/13593) |
+| ✅ | `feat/rum-byte-bucket-widths/#1010158081140829295` | RUM 字节字段分桶宽度对齐二进制单位 | [TencentBlueKing/bk-monitor #13629](https://github.com/TencentBlueKing/bk-monitor/pull/13629) |
 | ✅ | `feat/apm_trace/#1010158081137031784` | 里程碑 4：统一 APM 查询基类和 `TraceDatasourceTarget` 协议 | [TencentBlueKing/bk-monitor #11877](https://github.com/TencentBlueKing/bk-monitor/pull/11877) |
 | ✅ | `feat/rum_span_semconv_build/#1010158081137728855`<br />`feat/rum_span_semconv_better/#1010158081137884971` | 里程碑 5：提供 RUM 语义字段目录和 `SpanSpec` 访问入口 | [TencentBlueKing/bk-monitor #12295](https://github.com/TencentBlueKing/bk-monitor/pull/12295)<br />[TencentBlueKing/bk-monitor #12326](https://github.com/TencentBlueKing/bk-monitor/pull/12326) |
 | 🔄 | `<branch_name>` | 里程碑 6：提供 RUM 详情 Mock 接口 *[2]* | 待创建 |
-| 🔄 | `feat/rum_span_detail/#1010158081138079323` | 里程碑 7：提供 RUM Span 详情类接口（`record_detail`） *[1]* | [TencentBlueKing/bk-monitor #12463](https://github.com/TencentBlueKing/bk-monitor/pull/12463) |
+| ✅ | `feat/rum_span_detail/#1010158081138079323` | 里程碑 7：提供 RUM Span 详情类接口（`record_detail`） *[1]* | [TencentBlueKing/bk-monitor #12463](https://github.com/TencentBlueKing/bk-monitor/pull/12463) |
 | 🔄 | `<branch_name>` | 里程碑 8：提供 RUM 分析接口（`statistic`） *[1]* | 待创建 |
-| 🔄 | `feat/rum-hover-protocol/#1010158081139035316` | RUM 详情支持 Hover 解释协议（TAPD `#1010158081139035316`） | [TencentBlueKing/bk-monitor #12784](https://github.com/TencentBlueKing/bk-monitor/pull/12784) |
+| ✅ | `feat/rum-hover-protocol/#1010158081139035316` | RUM 详情支持 Hover 解释协议（TAPD `#1010158081139035316`） | [TencentBlueKing/bk-monitor #12784](https://github.com/TencentBlueKing/bk-monitor/pull/12784) |
 | ✅ | `feat/rum_resource_timing/#1010158081139063287` | Resource 加载时序重构（TAPD `#1010158081139063287`） | [TencentBlueKing/bk-monitor #12798](https://github.com/TencentBlueKing/bk-monitor/pull/12798) |
-| 🔄 | `feat/rum-timeline-action-children/#1010158081139124184` | 会话时间线把匹配 Action 的成员挂为子节点 | [TencentBlueKing/bk-monitor #12820](https://github.com/TencentBlueKing/bk-monitor/pull/12820) |
-| 🔄 | `feat/rum-action-filter-docs/#1010158081139157253` | RUM 接口文档补充动作数过滤条件及其他 Span 类型的统计说明 | [TencentBlueKing/bk-monitor #12826](https://github.com/TencentBlueKing/bk-monitor/pull/12826) |
+| ✅ | `feat/rum-timeline-action-children/#1010158081139124184` | 会话时间线把匹配 Action 的成员挂为子节点 | [TencentBlueKing/bk-monitor #12820](https://github.com/TencentBlueKing/bk-monitor/pull/12820) |
+| ✅ | `feat/rum-action-filter-docs/#1010158081139157253` | RUM 接口文档补充动作数过滤条件及其他 Span 类型的统计说明 | [TencentBlueKing/bk-monitor #12826](https://github.com/TencentBlueKing/bk-monitor/pull/12826) |
 
 - *[1] RUM 接口里程碑实施期间，随接口落地补充 `rum_web/docs/api/search.md`。*
 - *[2] Mock 数据为每种 Span 类型分配固定 `span_id`；详情请求根据 `record_id` 返回对应类型的 Mock 数据。*
