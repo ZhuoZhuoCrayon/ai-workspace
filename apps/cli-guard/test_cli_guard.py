@@ -90,7 +90,7 @@ class ScannerTests(unittest.TestCase):
             "https://[::1]",
             "::1.",
             "::ffff:127.0.0.1",
-            '{"body":"\\u0031' + '27.0.0.1"}',
+            '{"body":"\\u00312' + '7.0.0.1"}',
             '{"comments":[{"body":"iam.baidu.com"}]}',
         ]:
             with self.subTest(value=value):
@@ -461,6 +461,17 @@ class CommandTests(unittest.TestCase):
         with patch.object(guard, "ROOT", self.directory / "missing-policy"):
             self.assertEqual(guard.run("gh", str(self.fake), ["pr", "view", "1"]), 7)
             self.assertEqual(guard.run("gh", str(self.fake), ["api", "repos/a/b/pulls/1"]), 7)
+
+    def test_domain_rule_scoped_to_gh_preserves_other_gongfeng_checks(self) -> None:
+        self.config.write_text(TEST_CONFIG.replace('= ["baidu.com"]', '= { gh = ["baidu.com"] }'))
+        gh_args = ["pr", "comment", "1", "--body", "https://baidu.com"]
+        self.assertIn("Rule: internal_domain", self.invoke(gh_args).stderr)
+        note = ["note", "mr-create", "1", "--body"]
+        self.assertEqual(self.invoke([*note, "https://baidu.com"], tool="gongfeng").returncode, 7)
+        sample_ip = ".".join(["10", "1", "2", "3"])
+        self.assertIn("Rule: ip_address", self.invoke([*note, sample_ip], tool="gongfeng").stderr)
+        token = "ghp_" + "aB3xY8mQ2pL7kR4sU9vW6zN1cD5eF0gH8jK2"
+        self.assertIn("Rule: github-pat", self.invoke([*note, token], tool="gongfeng").stderr)
 
     def test_unconfigured_adapter_and_groups_pass_through(self) -> None:
         args: list[str] = ["review", "approve", "1", "--message", "baidu.com"]

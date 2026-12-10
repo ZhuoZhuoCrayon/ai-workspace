@@ -31,7 +31,7 @@ def merge_config(defaults: dict[str, Any], overrides: dict[str, Any]) -> dict[st
     return defaults
 
 
-def load_config(path: Path | None = None) -> dict[str, Any]:
+def load_config(path: Path | None = None, *, tool: str | None = None) -> dict[str, Any]:
     data: dict[str, Any] = tomllib.loads((ROOT / "config.toml").read_text(encoding="utf-8"))
     if path is not None:
         merge_config(data, tomllib.loads(path.read_text(encoding="utf-8")))
@@ -39,8 +39,8 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
         raise ValueError("unknown_or_missing_config_sections")
     if not isinstance(data["commands"], dict) or not set(data["commands"]) <= set(ADAPTERS):
         raise ValueError("unknown_adapters")
-    for tool, groups in data["commands"].items():
-        adapter = ADAPTERS[tool]
+    for adapter_name, groups in data["commands"].items():
+        adapter = ADAPTERS[adapter_name]
         if not isinstance(groups, dict) or not set(groups) <= set(adapter.COMMANDS):
             raise ValueError("unknown_command_groups")
         for name, value in groups.items():
@@ -50,6 +50,14 @@ def load_config(path: Path | None = None) -> dict[str, Any]:
                     raise ValueError("expected_command_switch")
             else:
                 scanner.strings(value)
+    network: dict = data["scan"]["network"]
+    domains = network["blocked_domains"]
+    if isinstance(domains, dict):
+        if set(domains) - set(ADAPTERS):
+            raise ValueError("unknown_domain_rule_adapter")
+        for values in domains.values():
+            scanner.strings(values)
+        network["blocked_domains"] = domains.get(tool, [])
     return data
 
 
@@ -66,7 +74,7 @@ def run(tool: str, executable: str, args: list[str], config_path: Path | None = 
     operation: Operation | None = adapter.classify(args)
     if operation is None:
         return subprocess.call([executable, *args])
-    config: dict[str, Any] = load_config(config_path)
+    config: dict[str, Any] = load_config(config_path, tool=tool)
     if tool not in config["commands"] or not selected(operation, config["commands"][tool]):
         return subprocess.call([executable, *args])
     policy: scanner.Policy = scanner.Policy.from_config(config["scan"])
