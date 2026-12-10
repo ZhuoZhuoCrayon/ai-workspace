@@ -1,0 +1,9 @@
+{
+  "name": "superagent-event-routing-example",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=18" },
+  "scripts": { "demo": "node demo.mjs", "test": "node demo.mjs" },
+  "dependencies": { "json-rules-engine": "7.3.1" }
+}
