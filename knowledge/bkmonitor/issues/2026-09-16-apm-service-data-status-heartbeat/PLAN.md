@@ -4,7 +4,7 @@ tags: [apm, data-status, discover, heartbeat, topo-node, log, profiling]
 issue: knowledge/bkmonitor/issues/2026-09-16-apm-service-data-status-heartbeat/README.md
 description: 后台维护服务数据心跳与关联日志状态快照，SaaS 只读映射服务状态
 created: 2026-09-16
-updated: 2026-11-09
+updated: 2026-12-10
 ---
 
 # APM 服务数据状态下沉到后台服务发现 —— 实施方案
@@ -254,8 +254,10 @@ TopoNode.objects.using(database).bulk_update(nodes, fields=["heartbeat", "source
 
 ```python
 # TopoHandler.discover()，位于 discover finished 日志之前
-for round_index, trace_ids in enumerate(self.list_trace_ids(index_name)):
-    ...
+rule_instances = ApmTopoDiscoverRule.get_application_rule(self.bk_biz_id, self.app_name, _type="all")
+keep_columns = self._build_span_keep_columns(rule_instances=rule_instances)
+for trace_ids in self.list_trace_ids(page_stats, end_time, round_deadline):
+    all_spans = self.list_span_by_trace_ids(trace_ids, end_time, keep_columns, round_deadline)
     self._discover_spans(all_spans, topo_params_template)
 
 # 兜底轮
@@ -609,6 +611,9 @@ uv run pytest apm/tests packages/apm_web/tests
 
 | 时间                 | 结论性进展                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-10 12:00` | [a] 常规 Trace 发现切换 UnifyQuery [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642)（`d1fcdab4c4`）完成复审，识别 3 个 P1、2 个 P2 问题，建议修复后再合入<br />[b] 枚举阶段在 `5 × 2 min` 时间片上改走 `/query/ts/raw_with_scroll`（`_doc` 排序 + 内存去重，无 ES `trace_id` 折叠），回查阶段按保留期分页拉取（每页 `2,000` 条、单批上限 `10,000` 条），结合字段投影、空对象根字典补齐、单批熔断拆批与 `(trace_id, span_id)` 复合键隔离<br />[c] P1 风险集中在回查右边界硬截断跨窗口在途 Trace 误判入口接口、`/query/ts/raw_with_scroll` 缺少短 `scroll` 窗口透传与 ES `ClearScroll` 回收，以及 `UnifyQuerySet.is_scroll()` 未隔离 `_result_cache` 与 `clear_cache` 状态，P2 为基础字段过度投影及运行期计数类属性残留<br />[d] Python 3.11.12、SQLite 内存表隔离环境下，共享查询层与 APM 发现 `307` 项相关回归、Ruff 及 diff 检查通过，黑名单业务回切 ES 时每片仅采样首屏 `1,000` 条 Span，未独立验证真实 UnifyQuery / Redis scroll 会话与生产负载 |
+| `2026-12-07 17:21` | [a] 拓扑发现改用 ES scroll 分片枚举 TraceID，每片最多贡献 `10,000` 个样本，见 [PR #13682](https://github.com/TencentBlueKing/bk-monitor/pull/13682)<br />[b] 提交 `bb06d318ca82` 的查询与补扫回归 `74` 项通过，独立用例复现了切片到期后未交付的 TraceID 被后续切片跳过 |
+| `2026-12-04 11:00` | [a] [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642)（`4abd839f05dd`）将常规轮改为按固定窗口枚举 TraceID、按保留期回查 Span，按服务折叠的兜底仍负责写入心跳与推进检查点<br />[b] 评审发现批次熔断可能跳过可恢复的 Trace，拆批恢复后仍会累积整页 Span |
 | `2026-11-09 18:00` | [a] Profiling 聚合计数复用 [PR #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160)（`a42459717cda4660e11c4922b307ad5f5aad6a9d`）完成 [review](https://github.com/TencentBlueKing/bk-monitor/pull/13160#pullrequestreview-5824739030)，未发现阻塞问题，待合入<br />[b] 有效样本且三维完整的组合复用首轮计数，缺失维度回退旧查询，正常调度窗口与严格大于 `10,000` 的阈值保持<br />[c] Python 3.11.11、SQLite 模型表、LocMemCache 与 FakeRedis 隔离环境下，`54` 项仓库回归和 `4` 项改动前后请求对照通过，Ruff、格式和 diff 检查通过<br />[d] 真实查询构造器与 BKData 桩对照两个有效分组，请求从 `5` 次降到 `3` 次且大数据量判定一致；未独立验证真实 Doris 耗时、paas3 或完整迁移 |
 | `2026-11-06 10:00` | [a] 心跳锁冲突重试 [PR #13141](https://github.com/TencentBlueKing/bk-monitor/pull/13141)（`4d8802f531d7951a329528d39578ea07bbb271fa`）完成 [review](https://github.com/TencentBlueKing/bk-monitor/pull/13141#pullrequestreview-5795053229)，未发现阻塞问题，待合入<br />[b] 独立调用最多 `3` 次，事务外退避并重新锁行合并原观测；外层事务不重试，重试启动预算不限制在途 SQL，总耗时仍受原生锁等待与批量行锁影响<br />[c] Python 3.11.11、MySQL 8.0.46 隔离模型表下，心跳、真实锁冲突和 Trace 检查点相关 `88` 项回归通过，Ruff、格式与 diff 检查通过<br />[d] 正常单节点写入前后均为 `4` 条 SQL，原生等待 `2 s` 的持续冲突用例耗时约 `6.34 s`<br />[e] 测试使用 LocMemCache、FakeRedis 并跳过其他应用的迁移后初始化，未独立复跑完整迁移、paas3 与生产负载 |
 | `2026-10-28 17:00` | [a] 关联日志状态后台刷新 [PR #12998](https://github.com/TencentBlueKing/bk-monitor/pull/12998) 完成 review 并获 Approve，未发现阻塞问题，实现符合里程碑 3，合并提交为 `b620c4ea0b1a5aeb7a33848d922e2f5ac7bf353a`<br />[b] 相关 `120` 项回归在 Python 3.11.11、SQLite 内存表与 LocMemCache 隔离环境通过，变更文件 Ruff 检查通过<br />[c] 未独立验证真实 Redis、日志平台、MySQL 迁移和生产负载 |
@@ -652,6 +657,8 @@ uv run pytest apm/tests packages/apm_web/tests
 | ✅ | `feat/apm_profiling_service_heartbeat_app_status_group/#1010158081139232058` | 性能分析服务心跳读取与应用状态分组 | [TencentBlueKing/bk-monitor #12893](https://github.com/TencentBlueKing/bk-monitor/pull/12893) |
 | ✅ | `feat/apm_service_status_remove_legacy_query_cache/#1010158081139342361` | 旧服务状态查询、缓存与模板清理 | [TencentBlueKing/bk-monitor #12920](https://github.com/TencentBlueKing/bk-monitor/pull/12920) |
 | ✅ | `feat/apm_related_log_index_status_background_refresh/#1010158081139432693` | 里程碑 3：关联日志状态后台刷新 | [TencentBlueKing/bk-monitor #12998](https://github.com/TencentBlueKing/bk-monitor/pull/12998) |
-| 🔄 | `fix/codex-trace-discovery-catchup/#1010158081165814054` | Trace 服务发现延迟补扫与任务日志 | [TencentBlueKing/bk-monitor #12958](https://github.com/TencentBlueKing/bk-monitor/pull/12958) |
-| 🔄 | `feat/apm_service_heartbeat_add_lock_conflict_retry/#1010158081139784789` | 服务心跳锁冲突有限重试 | [TencentBlueKing/bk-monitor #13141](https://github.com/TencentBlueKing/bk-monitor/pull/13141) |
-| 🔄 | `feat/apm_profiling_discover_reused_aggregation_count/#1010158081139817700` | Profiling 服务发现复用聚合计数 | [TencentBlueKing/bk-monitor #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160) |
+| ✅ | `fix/codex-trace-discovery-catchup/#1010158081165814054` | Trace 服务发现延迟补扫与任务日志 | [TencentBlueKing/bk-monitor #12958](https://github.com/TencentBlueKing/bk-monitor/pull/12958) |
+| ✅ | `feat/apm_service_heartbeat_add_lock_conflict_retry/#1010158081139784789` | 服务心跳锁冲突有限重试 | [TencentBlueKing/bk-monitor #13141](https://github.com/TencentBlueKing/bk-monitor/pull/13141) |
+| ✅ | `feat/apm_profiling_discover_reused_aggregation_count/#1010158081139817700` | Profiling 服务发现复用聚合计数 | [TencentBlueKing/bk-monitor #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160) |
+| 🔄 | `feat/apm_trace_discover_migrate_unify_query/#1010158081140403050` | APM 常规 Trace 服务发现迁移至统一查询 | [TencentBlueKing/bk-monitor #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642) |
+| ✅ | `feat/apm-topo-trace-id-scan/#1010158081140941639` | 常规拓扑发现按时间片扫描 TraceID | [TencentBlueKing/bk-monitor #13682](https://github.com/TencentBlueKing/bk-monitor/pull/13682) |

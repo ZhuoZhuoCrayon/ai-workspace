@@ -3,7 +3,7 @@ title: APM 服务数据状态下沉到后台服务发现
 tags: [apm, data-status, discover, heartbeat, topo-node, log, profiling]
 description: 由各 telemetry 发现器落盘服务级数据心跳，让应用详情读取心跳判定状态，SaaS 下线请求侧状态重算
 created: 2026-09-16
-updated: 2026-11-09
+updated: 2026-12-10
 ---
 
 # APM 服务数据状态下沉到后台服务发现
@@ -63,10 +63,8 @@ APM 应用详情的四类数据状态（指标、日志、调用链、性能分�
 - 应用信息、Apdex 与告警图移除 `have_data()` 探测已合入，见 [PR #12851](https://github.com/TencentBlueKing/bk-monitor/pull/12851)。
 - 性能分析服务心跳读取与应用状态分组、旧服务状态查询与缓存清理均已合入，见 [PR #12893](https://github.com/TencentBlueKing/bk-monitor/pull/12893) 和 [PR #12920](https://github.com/TencentBlueKing/bk-monitor/pull/12920)。本期代码改造完成，验证结果与边界见 [实施方案](./PLAN.md)。
 - 里程碑 3：关联日志状态后台刷新已合入，见 [PR #12998](https://github.com/TencentBlueKing/bk-monitor/pull/12998)，验证结果与边界见 [实施方案](./PLAN.md)。
-
-- 心跳锁冲突有限重试已完成 review，未发现阻塞问题，待合入，见 [PR #13141](https://github.com/TencentBlueKing/bk-monitor/pull/13141)；重试预算与验证边界见 [实施方案](./PLAN.md)。
-
-- Profiling 服务发现复用聚合计数已完成 review，未发现阻塞问题，待合入，见 [PR #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160)；请求次数对照与验证边界见 [实施方案](./PLAN.md)。
+- Trace 服务发现延迟补扫、心跳锁冲突重试、Profiling 计数复用与时间片扫描枚举 TraceID 均已合入，见 [PR #12958](https://github.com/TencentBlueKing/bk-monitor/pull/12958)、[PR #13141](https://github.com/TencentBlueKing/bk-monitor/pull/13141)、[PR #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160) 和 [PR #13682](https://github.com/TencentBlueKing/bk-monitor/pull/13682)。
+- 常规 Trace 服务发现切换 UnifyQuery 已完成复审（含 3 个 P1、2 个 P2 待修复项），见 [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642)；协议细节、风险点与验证边界见 [实施方案](./PLAN.md)。
 
 ## 0x03 参考
 
