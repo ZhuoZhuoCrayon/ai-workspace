@@ -4,7 +4,7 @@ tags: [overview, search, apm, trace, pre-calculate, low-latency, user-visit-reco
 issue: knowledge/bkmonitor/issues/2026-05-02-overview-trace-id-low-latency-search/README.md
 description: 双路径并行收集 Trace 命中，流式累计 TopK=3；Trace 绝对 5s deadline 与 Searcher 单项等待对齐，超时保留已有 0～2 条结果并结束
 created: 2026-05-02
-updated: 2026-11-04
+updated: 2026-12-07
 ---
 
 # 优化首页 TraceID 全局搜索的预计算延迟 —— 实施方案
@@ -108,14 +108,14 @@ score = APP_WEIGHT_CURRENT + log1p(visit)                                       
 | `time_field` | `PreCalculateSpecificField.MIN_START_TIME`            | `OtlpKey.END_TIME`                  |
 | `filter`     | `trace_id__eq=trace_ids`，每张预计算表一次批量查询 | `trace_id__eq=trace_ids`，每应用一次     |
 | `values`     | `TRACE_ID`、`BIZ_ID`、`APP_NAME` | `trace_id`（仅判存在）                    |
-| `distinct`   | 按 `trace_id → app_name → biz_id` 分桶去重 | `trace_id`（折叠，多 Span 不挤占名额）        |
-| `limit`      | UQ ES 每层 `max(TraceID 数, 5)`；旧 ES 不做全局截断，调用方按每个 TraceID 保留 `5` 个候选 | `len(trace_ids)`                    |
+| `distinct`   | 读取预计算明细 | `trace_id`（折叠，多 Span 不挤占名额）        |
+| `limit`      | 每表最多返回 `5 × len(trace_ids)` 行 | `len(trace_ids)`                    |
 | `time_range` | 近 `7d`                                                | 近 `7d`                              |
 
 
 直查命中后，`bk_biz_id`、`app_name`、`application_id` 由调用侧的 `Application` 实例直接提供，不依赖查询返回值。
 
-预计算查询数固定为预计算表数，直查查询数固定为候选应用数，均不随 TraceID 数量增长。预计算聚合以 TraceID 为最外层，避免热门 Trace 的多条记录挤占其他 Trace 的候选；旧 ES 的 `biz_id` 桶名归一化由解析器兼容。
+预计算查询数固定为预计算表数，直查查询数固定为候选应用数，均不随 TraceID 数量增长。单个物理预计算索引以 TraceID 为文档 ID，可直接读取命中记录的应用与业务。解析器兼容统一查询的 `bk_biz_id` 和旧 ES 路径的 `biz_id`。
 
 ### d. 并发与超时
 
@@ -212,7 +212,7 @@ or stop_event.is_set()
 | `_aggregate_user_visits` | 单次 GROUP BY 查询 `UserVisitRecord`，输出 `(bk_biz_id, app_name) → count` |
 | `_collect_candidate_apps` | 候选业务并集（当前 ∪ 默认 ∪ 访问过） → 全量应用 → 统一打分截 TopN |
 | `_query_raw_apps_by_trace_ids` | 每应用批量直查 `trace_result_table_id`，按 TraceID 折叠并返回命中的 ID |
-| `_query_precalc_apps_by_trace_ids` | 每张预计算表批量聚合候选，由调用方按 TraceID 截取候选上限 |
+| `_query_precalc_apps_by_trace_ids` | 每张预计算表按 TraceID 批量读取归属应用与业务 |
 
 
 ### b. 候选应用收集步骤
@@ -392,6 +392,7 @@ def _iter_hits(candidates, probe, max_workers):
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-07` | [a] 预计算路径改为按表批量查询明细，40 项全局搜索测试通过，见 [PR #13671](https://github.com/TencentBlueKing/bk-monitor/pull/13671)<br />[b] 线上 fielddata 变化待发布后验证 |
 | `2026-11-04 18:00` | [a] [PR #13097](https://github.com/TencentBlueKing/bk-monitor/pull/13097) 在 `65ed3520ae651ba5841dfeccd802627309509b05` 完成复查，预计算按表批量聚合，队列合并已就绪命中后推送，两条后端线程已修复，前端代码撤出后两条意见仍保留<br />[b] 固定存储延迟 `100 ms`、预计算表 `3` 张、候选应用 `25` 个，各重复 `3` 次：批量 `20` 个 ID 的预计算查询由 `60` 次降到 `3` 次，总耗时中位数由 `1.81s` 降到 `0.61s`，首条结果约 `155 ms`，累计推送 item 由 `210` 条降到 `20` 条，单 ID 调度耗时保持约 `0.61s`<br />[c] `40` 项定向测试及 Ruff 检查通过，覆盖 UQ 与旧 ES 聚合、桶名兼容和各 Trace 独立上限，未独立执行真实 ES 聚合压测或 paas3 验收，模拟结果只说明调度与推送成本 |
 | `2026-10-23 20:00` | 双路径命中统一执行应用级鉴权；业务有权限但应用无权限、TopK 补位、重复命中、异常拒绝及 SSE 输出回归验证通过，相关测试共 `88` 条通过 |
 | `2026-07-24 10:00` | [a] 里程碑 2 收口：`K=3` + Trace 绝对 `5s`<br />[b] `Searcher` 回到 `get(timeout=5)` 汇聚版，不引入 `item_timeout`<br />[c] Trace 内部 `deadline=5` 与外层单项等待对齐 |
@@ -416,3 +417,4 @@ def _iter_hits(candidates, probe, max_workers):
 | 🔄 | `<branch_name>` | 里程碑 2：流式 TopK=3 + Trace 绝对 5s 超时收口 | 待创建 |
 | 🔄 | `fix/codex-trace-search-permissions/#1010158081165689381` | 全局 Trace 搜索过滤无应用查看权限的命中 | [TencentBlueKing/bk-monitor #12922](https://github.com/TencentBlueKing/bk-monitor/pull/12922) |
 | 🔄 | `feat/rum_timeline_multi_trace_search_streaming_return/#1010158081138936161` | 全局检索支持批量 TraceID 查询，支撑 RUM 时间轴关联 Trace | [TencentBlueKing/bk-monitor #13097](https://github.com/TencentBlueKing/bk-monitor/pull/13097) |
+| 🔄 | `feat/global-trace-search-memory/#1010158081140929631` | 全局 TraceID 搜索直接查询预计算明细 | [TencentBlueKing/bk-monitor #13671](https://github.com/TencentBlueKing/bk-monitor/pull/13671) |
