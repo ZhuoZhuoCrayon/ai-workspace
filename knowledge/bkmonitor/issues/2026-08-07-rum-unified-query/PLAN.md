@@ -186,7 +186,7 @@ flowchart LR
 
 `close_reason=timeout` 依赖预计算窗口，降级查询不推断超时。
 
-「挫败行为数」采用已确认的 `frustration_count`。bk-rum 的 `packages/open-telemetry/src/plugins/action.ts` 与 [Action 协议](../../articles/2026-07-12-rum-span-data-protocol/README.md#i-action) 将 `attributes.action.frustration.type` 定义为数组，包含 `rage_click`、`dead_click`、`error_click`，同一 Action 可命中多种类型。查询按当前页实体 ID 与 `span_type=action` 限定范围，再匹配任一挫败类型并对记录计数；不按类型拆桶或求和，同一条 Action 只计一次。该字段归入数量统计分组，缺少匹配记录时为 `0`，降级模式下只供列表展示。
+「挫败行为数」采用已确认的 `frustration_count`。bk-rum 的 `packages/rum-web/src/plugins/action.ts` 与 [Action 协议](../../articles/2026-07-12-rum-span-data-protocol/README.md#i-action) 将 `attributes.action.frustration.type` 定义为数组，包含 `rage_click`、`dead_click`、`error_click`，同一 Action 可命中多种类型。查询按当前页实体 ID 与 `span_type=action` 限定范围，再匹配任一挫败类型并对记录计数；不按类型拆桶或求和，同一条 Action 只计一次。该字段归入数量统计分组，缺少匹配记录时为 `0`，降级模式下只供列表展示。
 
 Span、Session、View 的字段配置共用 `BaseRumQuery.query_fields`。字段目录始终以各层级 semconv 为兜底，UQ 失败不丢失语义字段；Span 及已有层级表时再合并存储元数据。服务端移除 `validate_fields`、`validate_search` 和 `_validate_analysis`，消费端依据能力元数据关闭未开放的操作。表格补查的数值聚合复用 `_statistics`，沿用基类现有的异常处理，不引入严格错误模式。
 
@@ -741,7 +741,7 @@ def build(
 SpanLevelHandler.timeline(session_id | view_id)
   ├─ self.query.query_list(...)                   # 按查询范围查询全部 Span
   └─ timeline_builder.build(spans, view_id)
-       └─ span_builder.build(span, related_spans)   # 每个节点构造一条 record
+       └─ _timeline_record(span, related_spans)     # 每个节点按类型投影一条 record
 ```
 
 查询范围：
@@ -768,13 +768,24 @@ def build(spans: Sequence[dict[str, Any]], view_id: str | None = None) -> dict[s
     sessions, groups = _partition(spans)
     tree, records = [], []
     for group in sorted(groups, key=_started_at):
-        view = min(group.snapshots, key=_version)
-        records.append(build_span(view, [*group.snapshots, *group.vitals]))
-        records.extend(build_span(span) for span in group.members)
+        view = min(group.snapshots, key=view_snapshot_key)
+        records.append(_timeline_record(view, [*group.snapshots, *group.vitals]))
+        records.extend(_timeline_record(span) for span in group.members)
         tree.append(_node(view, _attach(group.members)))
     start_time, end_time = _view_period(groups) if view_id else _session_period(sessions)
     return {"start_time": start_time, "end_time": end_time, "tree": tree, "records": records}
 ```
+
+`records` 不再复用完整的 `record_detail`，按 Span 类型只返回时间线展示字段，完整详情由前端点击后另查 `record_detail`：
+
+| 部分 | 返回内容 |
+| --- | --- |
+| `origin_data` | [a] `span_name`、`start_time`、`elapsed_time`<br />[b] `attributes` 只含 `span_type`、`error` 和该类型的展示字段<br />[c] `status` 恒为对象，默认只含 `code`，Custom 另含 `message`<br />[d] `links` 只保留首个 `trace_id`，Long Task 的 `events` 只保留脚本 URL 与耗时 |
+| `sections` | [a] View 保留有值的 `key_info`（停留时长、加载类型与耗时）、`web_vitals`（值、评级配置、Hover）和 `loading_timing`（不含顶层 `phases`，用 `groups`）<br />[b] Error 只保留 `key_info.error_type`<br />[c] 其余类型不返回 `sections` |
+
+timeline 接口按 `Accept-Encoding` 协商 Gzip，压缩响应带 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`。
+
+后台读取 UQ 时同样按用途指定返回字段：Session、View、Vital 保持完整读取，供 View Builder 组装加载时序和 Web Vitals；其余成员只取组装、挂载、摘要和投影所需字段，字段清单与各类型的投影规则一起维护。投影只保留协议内字段，不返回已停报的 `view.started_at`。
 
 生命周期起止时间（规范化前）：
 
@@ -782,11 +793,11 @@ def build(spans: Sequence[dict[str, Any]], view_id: str | None = None) -> dict[s
 | --- | --- | --- | --- |
 | `session_id` | `start_time` | `attributes.session.phase IN (start, rotate)` | `min(start_time)` |
 | `session_id` | `end_time` | `attributes.session.phase = end` | `max(end_time)` |
-| `view_id` | `start_time` | `attributes.span_type = view` | `min(attributes.view.started_at) × 1000` |
+| `view_id` | `start_time` | `attributes.span_type = view` | `min(start_time)`，即 start 快照的开始时间 |
 | `view_id` | `end_time` | `attributes.span_type = view AND attributes.view.phase = end` | `max(end_time)` |
 
 - *[1] 缺少生命周期边界时按下方时间线摘要规则补齐，无匹配记录时返回“记录不存在”错误。*
-- *[2] `start`、`rotate` 的上报时刻晚于首个 View 的 `attributes.view.started_at` 约 `0.6 s～1.7 s`，待 SDK 优化。*
+- *[2] `start`、`rotate` 的上报时刻晚于首个 View 的开始时间约 `0.6 s～1.7 s`，待 SDK 优化。*
 
 Session / View 时间线摘要：
 
@@ -820,7 +831,7 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 | Resource、Error、Long Task | Action、View | 同一 Session 和 View 内挂到 `attributes.action.ids` 命中的每个 Action，未命中时挂到 View |
 | 其他成员 | View | 直属 View，不按 Action ID 挂载 |
 
-- *[1] View 按 `attributes.view.started_at` 升序，子节点按 `start_time` 升序。*
+- *[1] View 按最早快照的 `start_time` 升序，子节点按 `start_time` 升序。SDK 已停报 `attributes.view.started_at`。*
 - *[2] Vital、Session 不生成节点。*
 - *[3] `attributes.view.id` 为空或所属 View 无快照的 Span 丢弃。*
 - *[4] 同一 Span 可出现在多个 Action 下。View 的请求数和异常数分别对符合条件的 Span ID 去重。*
@@ -1710,7 +1721,7 @@ Builder 在 `packages/rum_web/handlers/builder/hover.py` 维护静态定义，We
 
 页面关闭只认 `view.end_reason=pagehide`。View 结束和 Session 过期是两条生命周期，产品用 `display.view.close_state` 同时表达关页、超时和未见结束。
 
-SDK 把同一 `view.id` 拆成 `start` / `update` / `end` 瞬时快照。`start` 的上报时刻等于 `view.started_at`，`display.view.duration` 就是 `0`（毫秒进微秒时还可能得到 `-0.001 ms`）。关页、无活动超时和满生命周期轮转都会让这条 View 停下，不能靠停留时长区分。
+SDK 把同一 `view.id` 拆成 `start` / `update` / `end` 瞬时快照。`start` 快照的 `start_time` 即 View 开始时间，`display.view.duration` 就是 `0`（毫秒进微秒时还可能得到 `-0.001 ms`）。关页、无活动超时和满生命周期轮转都会让这条 View 停下，不能靠停留时长区分。
 
 | 机制 | SDK 常量 / 字段 | 行为 |
 | --- | --- | --- |
@@ -1800,12 +1811,12 @@ MAX = 4 h
 | `packages/rum_web/tests/query/test_span_query.py` | [a] 真实字段从 `SpanSpec` 补充语义<br />[b] 虚拟字段从 `SpanSpec.fields()` 注入并使用完整路径<br />[c] 别名按语义配置、数据源值、完整字段名依次回退<br />[d] 评级末档省略空 `value`<br />[e] 数据源已有同名字段时不重复注入 |
 | `test_level_handler.py`                | [a] 基类保存 `data_sources` 并提供通用查询响应实现<br />[b] 具体 Level 可组合多个 Query<br />[c] TopK 方法只接收单个字段<br />[d] 9 项公共方法声明参数与返回类型<br />[e] 未知配置被拒绝，且不能覆盖公共参数或数据源                                                                                                              |
 | `test_query_resources.py`              | [a] 9 个 URL、HTTP 方法、Resource 和 Level 方法一一对应<br />[b] Resource 不依赖公共基类<br />[c] 请求协议不接受 `extra_config`，客户端无法覆盖 Level 配置<br />[d] `view_config` 保留 `origin_field`，顶层维护全量字段，分组通过字段名引用<br />[e] Span 视图返回按类型配置的默认列与分组适用范围<br />[f] semconv 补充别名、单位、展示类型、枚举选项和评级阈值 |
-| Span 详情验收（待实现） | [a] 五类详情复用字段元数据<br />[b] Long Task 保留上报的阻塞贡献<br />[c] Vital 与 Error 概览不使用 Span 耗时，Vital 徽标取指标值，CLS 无单位<br />[d] View 开始时间与停留时长取 `attributes.view.started_at`，结果不随点开的快照变化<br />[e] 非 View 类型不触发关联查询，记录不存在时明确失败 |
+| Span 详情验收（待实现） | [a] 五类详情复用字段元数据<br />[b] Long Task 保留上报的阻塞贡献<br />[c] Vital 与 Error 概览不使用 Span 耗时，Vital 徽标取指标值，CLS 无单位<br />[d] View 开始时间取最早快照的 `start_time`，停留时长由此计算，结果不随点开的快照变化<br />[e] 非 View 类型不触发关联查询，记录不存在时明确失败 |
 | Resource 加载时序验收（待实现） | [a] 有 `resource.timing.start_time` 与 `response_end` 时按 A–E 匹配，缺一则回退旧阶段字段<br />[b] 新区间非法时整段省略，不混用旧偏移<br />[c] 有重定向时 B/C/D/E 先输出 `redirect`，发起前等待从 `redirect_end` 起算<br />[d] D/E 的发起前等待画到 `domain_lookup_start`；连接复用输出 0 耗时 DNS/连接/TLS<br />[e] `total_duration = response_end − start_time`，乱序或非正耗时不画条 |
 | View 加载时序验收（待实现） | [a] 前四段复用同条 TTFB 耗时，连接不拆 TLS，倒推起点保留空隙<br />[b] View 三段按首字节、DOMContentLoaded、Load 和自动 Loading Time 的边界计算并返回到 `phases`<br />[c] `markers` 仅包含 TTFB、FCP、LCP，评级阈值与 `web_vitals` 卡片一致，缺失指标不补造<br />[d] 非首次加载不返回 `loading_timing`，原点不一致、非法数值和倒序边界不组装伪时序，手动 Loading Time 不生成 `phases` 和 `milestones` 中的 `page_stable`，自动计时的微小负耗时按 `0` 处理<br />[e] `total_duration` 等于有效的 `view.loading_time`，缺失或非法时省略，有效零值保留，标记超出总耗时仅扩展横轴<br />[f] `milestones` 依次取 `dom_complete`、`load_event` 和 `loading_time`，不返回别名，缺失字段直接省略 |
 | Hover 协议验收（待实现） | [a] Resource、View、Vital 共用 `title`、`description`、`user_experience`、`source` 结构<br />[b] 可选字段按内容省略<br />[c] 响应不包含 `formula`、`calculation` 或原始字段表达式<br />[d] 指标标记与 Web Vital 卡片共用定义，View 与 Vital 详情共用评级定义 |
 | 异步分析验收（待实现） | [a] 基础详情不等待关联聚合<br />[b] 未加载、失败与统计为零可区分<br />[c] 应用、关联 ID 和时间边界一致，记录去重<br />[d] 区块合并保留基础字段，切换记录后丢弃旧响应 |
-| 会话时间线验收（待实现） | [a] 每个 View ID 只生成一个 View 节点，`records` 与同 `span_id` 的 `record_detail` 一致，包含相同 Hover<br />[b] 同一 View 内，Resource、Error、Long Task 挂到 `action.ids` 命中的每个 Action，未命中时挂到 View，其他成员直属 View；跨 View 的成员留在自身 View<br />[c] Action 保持 View 的直接子节点<br />[d] Vital 和 Session 不生成节点，无 `phase=end` 记录时 `end_time` 为 `null`<br />[e] 缺少 View ID 或所属 View 无快照的 Span 不进入时间线<br />[f] 按 `view_id` 查询时只返回一个 View 节点，起止时间取该 View，无 `view.phase=end` 快照时 `end_time` 为 `null` |
+| 会话时间线验收（待实现） | [a] 每个 View ID 只生成一个 View 节点，`records` 按类型返回展示字段，与同 `span_id` 的 `record_detail` 取值一致，Web Vitals 保留相同 Hover<br />[b] 同一 View 内，Resource、Error、Long Task 挂到 `action.ids` 命中的每个 Action，未命中时挂到 View，其他成员直属 View；跨 View 的成员留在自身 View<br />[c] Action 保持 View 的直接子节点<br />[d] Vital 和 Session 不生成节点，无 `phase=end` 记录时 `end_time` 为 `null`<br />[e] 缺少 View ID 或所属 View 无快照的 Span 不进入时间线<br />[f] 按 `view_id` 查询时只返回一个 View 节点，起止时间取该 View，无 `view.phase=end` 快照时 `end_time` 为 `null` |
 | View 结束判定验收（待实现） | [a] `pagehide` 且停留 `0` 返回 `page_closed`，负停留展示为 `0`<br />[b] 无 `phase=end` 且在 `15 min` 内为 `open`，超出为 `unobserved_end`，时间线 `end_time` 仍为 `null`<br />[c] `session_expired` 按 Session 寿命区分 `session_idle` 与 `session_max_lifetime`，缺起止时回退 `session_idle`<br />[d] `page_closed` 不把 Session 标成已结束 |
 | `bkmonitor/data_source/tests/test_utils_query.py` | [a] 多表字段元数据合并<br />[b] 字段检索能力判断<br />[c] 保留期窗口与秒毫秒转换 |
 
@@ -1837,7 +1848,10 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-10 17:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `9b9fe30`，两处 P1 均已修复，3 条线程已 resolve<br />[b] 彻底移除响应中的 `view.started_at` 回填与布尔 `error`，View 排序改用 `origin_data.start_time`<br />[c] `query_timeline` 按生命周期 / 事件 / 成员三组下推字段，各组 `limit=10000` 合并后截断前 10000，等价于原全局查询，测试已覆盖<br />[d] 前端改读 `start_time` 为后续项（后端先发 bkop）；本地依赖缺失未跑测试 |
+| `2026-12-10 16:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `afbc0bb`：Gzip 抽成公共 `NegotiatedGZipMiddleware`，删除 `resource.url` 与 `view.started_at` 语义定义，`query_timeline` 通过 `values()` 指定返回字段<br />[b] 仍有两处 P1：响应回填微秒值的 `view.started_at` 并保留 `error`；单组字段清单让 `timing.*` 和完整 `events` 随所有成员返回，应按 Span 类型拆分查询<br />[c] ai-docs 的 MR `!139` 将 `outcome.type`、`view.started_at`、`view.version` 标为废弃，与 bk-rum 停报清单一致 |
 | `2026-12-10 15:00` | [a] 交付新版详情基础信息协议 [#13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772)（提交 `5f0a2d623eb11a312f2ce1d406da4f2fec554a46`），新增 `key_value_list` 区块、`WebSocketSpanBuilder` 与 `resource_transfer`，`waterfall` 统一输出 `groups[].phases`<br />[b] 抽出 `lifecycle.py` 统一时间线与 Session、View 详情的微秒级 `duration` 和 `is_active`<br />[c] Session 详情通过 `SessionQuery.query_summary` 复用预计算或列表聚合指标（含 `js_error_count`）<br />[d] `semconv/rum` 补齐白屏、CSP、WebSocket 字段与核心字段 `hover`，更新 `search.md`，996 项单元测试、Ruff、提交检查与 44 个文件的 PreCI 扫描通过 |
+| `2026-12-10 14:00` | [a] review [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `58bf482`：会话模式一次查询全部 View 子树，既有线程已 resolve<br />[b] 时间线 `records` 改为按类型投影，前端时间线读取的字段均保留，详情抽屉另查 `record_detail`<br />[c] 补充复查后更正结论，两处 P1 修复前不建议合入：投影和文档重新引入已停报的 `view.started_at` 及协议外的 `resource.url`、`error`，View 排序应改用 `start_time`<br />[d] 字段只在 Web ↔ API 裁剪，后台读 UQ 仍拉取完整 Span，带宽问题未解决<br />[e] ai-docs 的 `bkm-rum/references/span-protocol.md` 仍将 `view.started_at` 标为 Stable，落后于 bk-rum `89f2326`（2026-12-09 停报）<br />[f] Gzip 中间件复用为 P2，本地依赖缺失，未运行测试 |
 | `2026-12-09 13:00` | [a] 复查 [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 的 `2cbd726`，未发现阻塞问题，3 条未解决线程均已修复并 resolve<br />[b] 列表、详情和时间线统一按 `(end_time, 阶段)` 选取 View 快照，列表按阶段分别折叠后合并，每页 View 补查请求由 `8` 次增至 `11` 次<br />[c] 补查聚合改为直接分组查询，失败任务的计数保留 `null`，成功无分桶时补 `0`<br />[d] 本地依赖缺失，未运行测试，结论基于静态审查 |
 | `2026-12-08` | [a] [#13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) 将 View 快照排序依据改为 `end_time`<br />[b] 复查复现了同一时刻的快照选择受输入顺序影响、列表计数补查失败显示为零两处问题 |
 | `2026-12-02 17:00` | [a] `iframe` 状态码修复通过 669 项 RUM 后端测试、13 个列表渲染场景、提交检查与 PreCI 扫描<br />[b] 提交 `ee728d6790` 已推送至 [#13602](https://github.com/TencentBlueKing/bk-monitor/pull/13602) |
@@ -1900,9 +1914,10 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 - [<源码> bk-monitor/packages/rum_web](https://github.com/TencentBlueKing/bk-monitor/tree/master/bkmonitor/packages/rum_web)
 - [<源码> bk-monitor/packages/apm_web/trace](https://github.com/TencentBlueKing/bk-monitor/tree/master/bkmonitor/packages/apm_web/trace)
 - [RUM 数据协议](../../articles/2026-07-12-rum-span-data-protocol/README.md)
-- bk-rum Session：`packages/open-telemetry/src/plugins/session.ts`、`session-state.ts`
-- bk-rum View：`packages/open-telemetry/src/plugins/page-view.ts`
-- bk-rum Span 协议 · 资源加载时序：`packages/open-telemetry/wikis/reference/span-protocol.md`
+- bk-rum Session：`packages/rum-web/src/plugins/session.ts`、`session-state.ts`
+- bk-rum View：`packages/rum-web/src/plugins/page-view.ts`
+- bk-rum 遥测字段与停报清单：`packages/rum-web/wikis/reference/telemetry.md`、`packages/rum-web/src/core/export-projection.ts`
+- bk-rum Span 协议 · 资源加载时序：`packages/rum-web/wikis/reference/span-protocol.md`
 - [web-vitals 5.2.0 TTFB 归因](https://github.com/GoogleChrome/web-vitals/blob/v5.2.0/src/attribution/onTTFB.ts)
 - [HTML 解析结束与加载事件](https://html.spec.whatwg.org/multipage/parsing.html#the-end)
 - [OpenTelemetry Tracing API](https://opentelemetry.io/docs/specs/otel/trace/api/)
@@ -1913,6 +1928,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
+| ✅ | `feat/rum-timeline-on-demand/#1010158081140993499` | 时间线记录按类型裁剪并支持 Gzip，降低响应大小 | [TencentBlueKing/bk-monitor #13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) |
 | 🔄 | `feat/rum-detail-basic-info/#1010158081141082961` | RUM 详情接口适配新版基础信息展示 | [TencentBlueKing/bk-monitor #13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772) |
 | ✅ | `feat/rum-remove-view-version/#1010158081141006292` | 移除 View 快照版本字段 | [TencentBlueKing/bk-monitor #13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) |
 | ✅ | `fix/rum-resource-status-badge/#1010158081167230347` | RUM Span 列表展示 iframe 资源上报的 HTTP 状态码 | [TencentBlueKing/bk-monitor #13602](https://github.com/TencentBlueKing/bk-monitor/pull/13602) |
