@@ -361,18 +361,18 @@ Session                    一次会话
 
 每张卡片统计整个所选时段。
 
-| 展示项                   | 依赖数据                       | 计算规则                                                                                                                           |
-| --------------------- | -------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
-| PV                    | `page_views`               | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                             |
-| UV（自选时段）              | `view`                     | `COUNT(DISTINCT attributes.user.id)`                                                                                           |
-| JS 异常会话数              | `sessions`                 | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))`                                                        |
-| API 请求失败数             | `api_requests`             | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}]))`                                                    |
-| 静态资源加载失败数             | `asset_loads`              | `sum(sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))`                                                     |
-| ~~API 请求失败会话数~~ *[1]* | --                         | --                                                                                                                             |
-| ~~静态资源失败会话数~~ *[1]*   | --                         | --                                                                                                                             |
-| API 请求成功率             | `api_requests`             | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 静态资源加载成功率             | `asset_loads`              | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
-| ~~未恢复告警~~ *[2]*          | --                         | --                                                                                                                             |
+| 展示项                   | 依赖数据           | 计算规则                                                                                                                                                          |
+| --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PV                    | `page_views`   | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                                                            |
+| UV（自选时段）              | `view`         | `COUNT(DISTINCT attributes.user.id)`                                                                                                                          |
+| JS 异常会话数              | `sessions`     | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))`                                                                                       |
+| API 请求失败数             | `api_requests` | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}]))`                                                                                   |
+| 静态资源加载失败数             | `asset_loads`  | `sum(sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))`                                                                                    |
+| ~~API 请求失败会话数~~ *[1]* | --             | --                                                                                                                                                            |
+| ~~静态资源失败会话数~~ *[1]*   | --             | --                                                                                                                                                            |
+| API 请求成功率             | `api_requests` | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))`                                |
+| 静态资源加载成功率             | `asset_loads`  | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| ~~未恢复告警~~ *[2]*       | --             | --                                                                                                                                                            |
 
 - *[1]* **指标替换**：移除「API 请求失败会话数」和「静态资源失败会话数」，改用「API 请求失败数」和「静态资源加载失败数」。前者需要查 `span` 明细按会话去重，后者可直接复用现有指标，也与竞品总览的统计方式一致。
 - *[2]* **未恢复告警**：本期告警先不做。
