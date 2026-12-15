@@ -780,7 +780,7 @@ def build(spans: Sequence[dict[str, Any]], view_id: str | None = None) -> dict[s
 
 | 部分 | 返回内容 |
 | --- | --- |
-| `origin_data` | [a] `span_name`、`start_time`、`elapsed_time`<br />[b] `attributes` 只含 `span_type`、`error` 和该类型的展示字段<br />[c] `status` 恒为对象，默认只含 `code`，Custom 另含 `message`<br />[d] `links` 只保留首个 `trace_id`，Long Task 的 `events` 只保留脚本 URL 与耗时 |
+| `origin_data` | [a] `span_name`、`start_time`、`elapsed_time`<br />[b] `attributes` 只含 `span_type`、该类型的展示字段和关联 ID：View 带 `view.id`，Action 带 `action.id`，Resource / Error / Long Task 带 `action.ids`<br />[c] `status` 恒为对象，默认只含 `code`，Custom 另含 `message`<br />[d] `links` 只保留首个 `trace_id`，Long Task 的 `events` 只保留脚本 URL 与耗时 |
 | `sections` | [a] View 保留有值的 `key_info`（停留时长、加载类型与耗时）、`web_vitals`（值、评级配置、Hover）和 `loading_timing`（不含顶层 `phases`，用 `groups`）<br />[b] Error 只保留 `key_info.error_type`<br />[c] 其余类型不返回 `sections` |
 
 timeline 接口按 `Accept-Encoding` 协商 Gzip，压缩响应带 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`。
@@ -1848,6 +1848,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-15 11:00` | [a] 复查 [#13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) 的 `9fbf57f`，未发现阻塞问题，发布 COMMENT<br />[b] 时间线投影恢复关联 ID：View 带 `view.id`、Action 带 `action.id`、Resource / Error / Long Task 带 `action.ids`，供前端详情抽屉的关联查询使用<br />[c] 字段由 `_RECORD_FILTERS` 派生进对应查询组，已在 `SpanSpec` 注册，不影响 #13708 对大字段的瘦身 |
 | `2026-12-10 17:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `9b9fe30`，两处 P1 均已修复，3 条线程已 resolve<br />[b] 彻底移除响应中的 `view.started_at` 回填与布尔 `error`，View 排序改用 `origin_data.start_time`<br />[c] `query_timeline` 按生命周期 / 事件 / 成员三组下推字段，各组 `limit=10000` 合并后截断前 10000，等价于原全局查询，测试已覆盖<br />[d] 前端改读 `start_time` 为后续项（后端先发 bkop）；本地依赖缺失未跑测试 |
 | `2026-12-10 16:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `afbc0bb`：Gzip 抽成公共 `NegotiatedGZipMiddleware`，删除 `resource.url` 与 `view.started_at` 语义定义，`query_timeline` 通过 `values()` 指定返回字段<br />[b] 仍有两处 P1：响应回填微秒值的 `view.started_at` 并保留 `error`；单组字段清单让 `timing.*` 和完整 `events` 随所有成员返回，应按 Span 类型拆分查询<br />[c] ai-docs 的 MR `!139` 将 `outcome.type`、`view.started_at`、`view.version` 标为废弃，与 bk-rum 停报清单一致 |
 | `2026-12-10 15:00` | [a] 交付新版详情基础信息协议 [#13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772)（提交 `5f0a2d623eb11a312f2ce1d406da4f2fec554a46`），新增 `key_value_list` 区块、`WebSocketSpanBuilder` 与 `resource_transfer`，`waterfall` 统一输出 `groups[].phases`<br />[b] 抽出 `lifecycle.py` 统一时间线与 Session、View 详情的微秒级 `duration` 和 `is_active`<br />[c] Session 详情通过 `SessionQuery.query_summary` 复用预计算或列表聚合指标（含 `js_error_count`）<br />[d] `semconv/rum` 补齐白屏、CSP、WebSocket 字段与核心字段 `hover`，更新 `search.md`，996 项单元测试、Ruff、提交检查与 44 个文件的 PreCI 扫描通过 |
@@ -1928,6 +1929,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
+| ✅ | `feat/rum-timeline-keep-action-and-view-ids/#1010158081141227930` | 时间线投影恢复 View、Action 关联 ID 字段 | [TencentBlueKing/bk-monitor #13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) |
 | ✅ | `feat/rum-timeline-on-demand/#1010158081140993499` | 时间线记录按类型裁剪并支持 Gzip，降低响应大小 | [TencentBlueKing/bk-monitor #13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) |
 | 🔄 | `feat/rum-detail-basic-info/#1010158081141082961` | RUM 详情接口适配新版基础信息展示 | [TencentBlueKing/bk-monitor #13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772) |
 | ✅ | `feat/rum-remove-view-version/#1010158081141006292` | 移除 View 快照版本字段 | [TencentBlueKing/bk-monitor #13723](https://github.com/TencentBlueKing/bk-monitor/pull/13723) |
