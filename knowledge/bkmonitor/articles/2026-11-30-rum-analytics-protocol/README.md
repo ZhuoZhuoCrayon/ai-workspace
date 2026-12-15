@@ -498,11 +498,13 @@ Session                    一次会话
 | --- | --- | --- |
 | 请求总数 | `api_request_count` | `sum(sum_over_time(api_request_count[${interval:auto}]))` |
 | 成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
-| 异常率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 失败数 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 请求耗时 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
+| 传输大小平均值 | `api_transfer_size_bytes` | `sum(rate(api_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(api_transfer_size_bytes_count[${interval:auto}]))` |
+| 传输大小 *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
 
-- *[1]* **请求耗时**：默认 `P75`，可切换至 `P95`、`P99`。
+- *[1]* **分位数**：请求耗时和传输大小默认展示 `P75`，可分别切换至 `P95`、`P99`。
 
 #### 2）请求趋势
 
@@ -514,8 +516,10 @@ Session                    一次会话
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 耗时分布 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
 | 传输大小分布（新增） *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
+| ~~失败数~~ *[2]* | -- | -- |
 
 - *[1]* **分位数**：耗时和传输大小分别成图，每张图对比 `P50`、`P90`、`P95` 和 `P99`。
+- *[2]* **失败数**：概览保留失败数，趋势改用异常率，便于比较请求量不同的时段。
 
 #### 3）请求列表
 
@@ -555,6 +559,7 @@ Session                    一次会话
 | ~~Issue~~ *[5]*                                         | --                             | --                                                                                                                                                                                                                                                                                             |
 | ~~最近请求记录~~ *[5]*                                        | --                             | --                                                                                                                                                                                                                                                                                             |
 | ~~失败分布~~ *[6]* | -- | -- |
+| ~~趋势 / 失败数~~ *[7]* | -- | -- |
 
 - *[1]* **分位数**：耗时和传输大小分别成图，每张图对比 `P50`、`P90`、`P95` 和 `P99`。
 - *[2]* **耗时区间图**：改为耗时分位数趋势图，与外层「请求趋势」一致。
@@ -562,6 +567,7 @@ Session                    一次会话
 - *[4]* **失败影响用户数**：详情与外层「请求趋势」共用同一组图表，不再单独统计失败影响用户数。
 - *[5]* **页签调整**：本期仅保留「趋势」和「分布」。
 - *[6]* **失败分布**：改为「分布」，以全部请求为参照，勾选「仅看异常」切换到原失败分布。
+- *[7]* **失败数**：与外层请求趋势一致，改用异常率。
 
 ### e. 异常分析
 
@@ -649,12 +655,12 @@ Session                    一次会话
 | 资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时（新增） | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
 | 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
-| ~~资源加载失败率~~ *[2]* | -- | -- |
+| ~~资源加载失败率~~、~~异常率~~ *[2]* | -- | -- |
 | ~~失败影响 View 数~~ *[3]* | -- | -- |
 | ~~可判定~~ *[4]* | -- | -- |
 
 - *[1]* **耗时分位数**：默认 `P75`，可切换至 `P95`、`P99`。
-- *[2]* **资源加载失败率**：改用成功率，与数据概览和请求分析一致。
+- *[2]* **异常率**：概览已有资源加载成功率，改用资源加载失败数展示失败规模。
 - *[3]* **失败影响 View 数**：需查 Span 去重，且绝对数量难以反映影响范围。
 - *[4]* **可判定**：仅用于计算比例，概览和列表不单独展示。
 
@@ -666,15 +672,16 @@ Session                    一次会话
 | 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
 | 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
-| 各资源类型加载失败数 *[2]* | `asset_load_count` | `sum by (resource_type) (sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
-| 资源传输大小（新增） *[3]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
+| 资源传输大小（新增） *[2]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
+| 资源加载失败率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
+| ~~各资源类型加载失败数~~ *[3]* | -- | -- |
+| ~~JS 加载错误~~、~~CSS 加载错误~~、~~图片加载错误~~、~~音视频加载错误~~ *[3]* | -- | -- |
 | ~~静态资源加载数~~ *[4]* | -- | -- |
 | ~~静态资源耗时~~ *[1]* | -- | -- |
-| ~~JS 加载错误~~、~~CSS 加载错误~~、~~图片加载错误~~、~~音视频加载错误~~ *[2]* | -- | -- |
 
 - *[1]* **资源加载耗时**：平均加载耗时单独成图，另一张图对比 `P75`、`P95` 和 `P99`。
-- *[2]* **加载失败数**：将原来的四张图合并为一张堆叠柱状图，纳入字体等其他资源类型。
-- *[3]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
+- *[2]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
+- *[3]* **加载失败数**：改用整体加载失败率，便于比较加载量不同的时段。
 - *[4]* **静态资源加载数**：与概览统一为「资源加载次数」。
 
 #### 3）资源列表
@@ -711,17 +718,18 @@ Session                    一次会话
 | 趋势 / 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
 | 趋势 / 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count{target_url_template="$path"}[${interval:auto}]))` |
 | 趋势 / 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket{target_url_template="$path"}[${interval:auto}])))` |
-| 趋势 / 各资源类型加载失败数 *[2]* | `asset_load_count` | `sum by (resource_type) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}]))` |
-| 趋势 / 资源传输大小（新增） *[3]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 趋势 / 资源传输大小（新增） *[2]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 趋势 / 资源加载失败率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
 | 分布 / 全部加载（默认） | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])))` |
 | 分布 / 仅看异常 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
+| ~~趋势 / 各资源类型加载失败数~~ *[3]* | -- | -- |
 | ~~加载失败影响用户数~~ *[4]* | -- | -- |
 | ~~资源加载记录~~、~~失败加载记录~~ *[5]* | -- | -- |
 | ~~元素加载错误记录~~ *[6]* | -- | -- |
 
 - *[1]* **资源加载耗时**：同图对比 `P75`、`P95` 和 `P99`。
-- *[2]* **加载失败数**：按资源类型展示堆叠柱状图。
-- *[3]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
+- *[2]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
+- *[3]* **加载失败数**：与外层资源加载趋势一致，改用当前资源的加载失败率。
 - *[4]* **加载失败影响用户数**：需查 Span 按用户去重，资源详情只展示指标趋势和分布。
 - *[5]* **加载记录**：「~~查看记录~~」改为「资源详情」，单次加载可从 Span 检索进入[单次加载详情](../2026-12-04-rum-span-detail/README.md#0x04-resource)。
 - *[6]* **元素加载错误记录**：移至异常分析，按 `error_source="resource"` 筛选。
