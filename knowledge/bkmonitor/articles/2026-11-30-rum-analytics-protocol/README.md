@@ -3,7 +3,7 @@ title: RUM 分析数据协议
 tags: [rum, data-protocol, opentelemetry, web]
 description: 按指标列出 Web RUM 的可用维度与计算口径，并定义 Session 和 View 聚合记录的字段。
 created: 2026-11-30
-updated: 2026-12-14
+updated: 2026-12-15
 ---
 
 # RUM 分析数据协议
@@ -38,6 +38,8 @@ Session                    一次会话
 - *[2] 所有实体均在同一业务和应用内标识。应用取 `app_name`，缺失时取 `resource.service.name`。Session 用 `attributes.session.id` 标识，Session 内的 View 用 `attributes.view.id` 标识。*
 
 ## 0x02 指标
+
+同一 Histogram 指标的所有维度组合共用「备注」列中的默认桶上界。请求和资源耗时分桶参考 [OpenTelemetry HTTP 客户端耗时推荐边界](https://opentelemetry.io/docs/specs/semconv/http/http-metrics/#metric-httpclientrequestduration)，Web Vitals 分桶覆盖 [Google 分级阈值](https://developers.google.com/speed/docs/insights/v5/about#categories)。
 
 ### a. 公共字段
 
@@ -91,8 +93,8 @@ Session                    一次会话
 
 | 指标         | 状态                                                             | 指标类型  | 单位  | 描述          | 计算方式                     |
 | ---------- | -------------------------------------------------------------- | ----- | --- | ----------- | ------------------------ |
-| `views`    | ![Development](https://img.shields.io/badge/-development-blue) | Gauge | `1` | 按结果统计的页面访问数 | 每次页面访问只计一次：<br />[a] 有 Error Span：计入首次异常发生的分钟。<br />[b] 无 Error Span：计入正常结束或超时关闭的分钟。 |
-| `sessions` | ![Development](https://img.shields.io/badge/-development-blue) | Gauge | `1` | 按结果统计的会话数   | 每次会话只计一次：<br />[a] 有 Error Span：计入首次异常发生的分钟。<br />[b] 无 Error Span：计入正常结束或超时关闭的分钟。 |
+| `view_count` | ![Development](https://img.shields.io/badge/-development-blue) | Gauge | `1` | 按结果统计的页面访问数 | 每次页面访问只计一次：<br />[a] 有 Error Span：计入首次异常发生的分钟。<br />[b] 无 Error Span：计入正常结束或超时关闭的分钟。 |
+| `session_count` | ![Development](https://img.shields.io/badge/-development-blue) | Gauge | `1` | 按结果统计的会话数   | 每次会话只计一次：<br />[a] 有 Error Span：计入首次异常发生的分钟。<br />[b] 无 Error Span：计入正常结束或超时关闭的分钟。 |
 
 若迟到的数据改变了结果或计数时间，对应分钟的统计值会随之更新。
 
@@ -103,7 +105,7 @@ Session                    一次会话
 | `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | str | 页面路径 | `attributes.view.url_template` |
 | `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 访问结果 | -- |
 
-页面路径仅适用于 `views`。
+页面路径仅适用于 `view_count`。
 
 **[1] `code_type`**：页面访问或会话的结果。
 
@@ -118,7 +120,7 @@ Session                    一次会话
 
 | 指标       | 状态                                                         | 指标类型  | 单位  | 描述   | 计算方式                                       |
 | -------- | ---------------------------------------------------------- | ----- | --- | ---- | ------------------------------------------ |
-| `errors` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 错误次数 | 每个自然分钟按错误来源统计 Error Span 数，同一 Span 重传只计一次。 |
+| `error_count` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 错误次数 | 每个自然分钟按错误来源统计 Error Span 数，同一 Span 重传只计一次。 |
 
 #### 2）维度
 
@@ -148,12 +150,12 @@ Session                    一次会话
 
 #### 1）基础指标
 
-| 指标                             | 状态                                                         | 指标类型      | 单位      | 描述       | 计算方式                                                   |
-| ------------------------------ | ---------------------------------------------------------- | --------- | ------- | -------- | ------------------------------------------------------ |
-| `api_requests`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge     | `1`     | API 请求次数 | 按请求开始时间归入自然分钟，每个 API 请求计一次。                            |
-| `api_request_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s`     | API 请求耗时 | `(span.end_time - span.start_time) / 1000000`          |
-| `api_response_size_bytes` | ![Development](https://img.shields.io/badge/-development-blue) | Histogram | `bytes` | API 响应体大小（解压后） | `attributes.resource.size` |
-| `api_transfer_size_bytes`      | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `bytes` | API 传输大小 | 每个有传输大小的请求记录一个 `attributes.resource.transfer_size` 样本。 |
+| 指标                             | 状态                                                             | 指标类型      | 单位      | 描述             | 计算方式                                                   | 备注 |
+| ------------------------------ | -------------------------------------------------------------- | --------- | ------- | -------------- | ------------------------------------------------------ | --- |
+| `api_request_count`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Gauge     | `1`     | API 请求次数       | 按请求开始时间归入自然分钟，每个 API 请求计一次。                            | -- |
+| `api_request_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s`     | API 请求耗时       | `(span.end_time - span.start_time) / 1000000`          | `[0, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, +Inf]` |
+| `api_response_size_bytes`      | ![Development](https://img.shields.io/badge/-development-blue) | Histogram | `bytes` | API 响应体大小（解压后） | `attributes.resource.size`                             | `[0, 256 B, 512 B, 1 KiB, 2 KiB, 4 KiB, 8 KiB, 16 KiB, 32 KiB, 64 KiB, 128 KiB, 512 KiB, 2 MiB, 8 MiB, 32 MiB, +Inf]` |
+| `api_transfer_size_bytes`      | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `bytes` | API 传输大小       | 每个有传输大小的请求记录一个 `attributes.resource.transfer_size` 样本。 | `[0, 256 B, 512 B, 1 KiB, 2 KiB, 4 KiB, 8 KiB, 16 KiB, 32 KiB, 64 KiB, 128 KiB, 512 KiB, 2 MiB, 8 MiB, 32 MiB, +Inf]` |
 
 **接收端分类**：接收端在生成指标前，对 `attributes.span_type = resource` 的 Span 按下表归类，每条记录只进入一组指标。
 
@@ -162,7 +164,7 @@ Session                    一次会话
 | `fetch`、`xhr`              | 未命中静态资源后缀，包括 `.json`、无后缀或 URL 缺失。                                                                                                                                              | API 请求 |
 | 其余组合（含类型缺失）                | [a] 以下扩展名归为静态资源：<br />- 脚本：`js`、`mjs`<br />- 样式表：`css`<br />- 图片：`png`、`jpg`、`jpeg`、`gif`、`svg`、`webp`、`avif`、`ico`<br />- 字体：`woff`、`woff2`、`ttf`、`otf`、`eot`<br />- 音视频：`mp3`、`mp4`、`webm`、`ogg`<br />- WebAssembly：`wasm`。<br />[b] 匹配时只看 URL 路径最后一段的扩展名，忽略大小写、查询参数和片段。 | 静态资源   |
 
-**请求计数**：总量取全部 `api_requests`，失败量取 `api_requests{code_type="exception"}`。
+**请求计数**：总量取全部 `api_request_count`，失败量取 `api_request_count{code_type="exception"}`。
 
 #### 2）维度
 
@@ -171,7 +173,7 @@ Session                    一次会话
 | `url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 页面路径 | `attributes.view.url_template` |
 | `target_url_template` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | 接口路径 | `attributes.url.template` |
 | `resource_type` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | enum | 资源类型 | `attributes.resource.type` |
-| `http_request_method` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | HTTP 方法 | `attributes.http.request.method` |
+| `http_method` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | string | HTTP 方法 | `attributes.http.request.method` |
 | `code_type` *[1]* | ![Development](https://img.shields.io/badge/-development-blue) | enum | 返回码类型 | -- |
 | `code` | ![Development](https://img.shields.io/badge/-development-blue) | string | 返回码 | `attributes.http.response.status_code` |
 
@@ -187,11 +189,12 @@ Session                    一次会话
 
 #### 1）基础指标
 
-| 指标                            | 状态                                                             | 指标类型      | 单位      | 描述        | 计算方式                                          |
-| ----------------------------- | -------------------------------------------------------------- | --------- | ------- | --------- | --------------------------------------------- |
-| `asset_loads`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Gauge     | `1`     | 加载次数      | 每个自然分钟统计静态资源加载尝试次数，包含失败的加载。                   |
-| `asset_load_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s`     | 加载耗时      | `(span.end_time - span.start_time) / 1000000` |
-| `asset_transfer_size_bytes`   | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `bytes` | 资源传输大小    | `attributes.resource.transfer_size`           |
+| 指标                            | 状态                                                         | 指标类型      | 单位      | 描述     | 计算方式                                          | 备注 |
+| ----------------------------- | ---------------------------------------------------------- | --------- | ------- | ------ | --------------------------------------------- | --- |
+| `asset_load_count`            | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge     | `1`     | 加载次数   | 每个自然分钟统计静态资源加载尝试次数，包含失败的加载。                   | -- |
+| `asset_load_duration_seconds` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `s`     | 加载耗时   | `(span.end_time - span.start_time) / 1000000` | `[0, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, 60, +Inf]` |
+| `asset_response_size_bytes`   | ![Development](https://img.shields.io/badge/-development-blue) | Histogram | `bytes` | 资源响应体大小（解压后） | `attributes.resource.size` | `[0, 1 KiB, 2 KiB, 4 KiB, 8 KiB, 16 KiB, 32 KiB, 64 KiB, 128 KiB, 256 KiB, 512 KiB, 2 MiB, 8 MiB, 32 MiB, 128 MiB, +Inf]` |
+| `asset_transfer_size_bytes`   | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Histogram | `bytes` | 资源传输大小 | `attributes.resource.transfer_size`           | `[0, 1 KiB, 2 KiB, 4 KiB, 8 KiB, 16 KiB, 32 KiB, 64 KiB, 128 KiB, 256 KiB, 512 KiB, 2 MiB, 8 MiB, 32 MiB, 128 MiB, +Inf]` |
 
 #### 2）维度
 
@@ -208,14 +211,14 @@ Session                    一次会话
 
 #### 1）指标
 
-| 指标                                 | 状态                                                             | 类型        | 单位  | 描述            | 计算方式 *[1]*                             |
-| ---------------------------------- | -------------------------------------------------------------- | --------- | --- | ------------- | -------------------------------------- |
-| `view_lcp_seconds`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 最大内容绘制（LCP）   | `web_vitals.lcp / 1000`                |
-| `view_inp_seconds` *[2]*           | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 交互到下一帧绘制（INP） | `web_vitals.inp / 1000`                |
-| `view_cls`                         | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `1` | 累积布局偏移（CLS）   | `web_vitals.cls`                       |
-| `view_fcp_seconds`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 首次内容绘制（FCP）   | `web_vitals.fcp / 1000`                |
-| `view_ttfb_seconds`                | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 首字节时间（TTFB）   | `web_vitals.ttfb / 1000`               |
-| `view_load_phase_duration_seconds` | ![Development](https://img.shields.io/badge/-development-blue) | Histogram | `s` | 页面加载阶段耗时      | `phase_duration_ms[load_phase] / 1000` |
+| 指标                                 | 状态                                                             | 类型        | 单位  | 描述            | 计算方式 *[1]*                             | 备注 |
+| ---------------------------------- | -------------------------------------------------------------- | --------- | --- | ------------- | -------------------------------------- | --- |
+| `view_lcp_seconds`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 最大内容绘制（LCP）   | `web_vitals.lcp / 1000`                | `[0, 0.5, 1, 1.5, 1.8, 2, 2.5, 3, 3.5, 4, 5, 10, 15, 30, +Inf]` |
+| `view_inp_seconds` *[2]*           | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 交互到下一帧绘制（INP） | `web_vitals.inp / 1000`                | `[0, 0.05, 0.1, 0.15, 0.2, 0.25, 0.3, 0.4, 0.5, 0.75, 1, 2, 5, 10, +Inf]` |
+| `view_cls`                         | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `1` | 累积布局偏移（CLS）   | `web_vitals.cls`                       | `[0, 0.01, 0.025, 0.05, 0.075, 0.1, 0.15, 0.2, 0.25, 0.3, 0.5, 1, 2, 5, +Inf]` |
+| `view_fcp_seconds`                 | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 首次内容绘制（FCP）   | `web_vitals.fcp / 1000`                | `[0, 0.5, 1, 1.5, 1.8, 2, 2.5, 3, 3.5, 4, 5, 10, 15, 30, +Inf]` |
+| `view_ttfb_seconds`                | ![Stable](https://img.shields.io/badge/-stable-lightgreen)     | Histogram | `s` | 首字节时间（TTFB）   | `web_vitals.ttfb / 1000`               | `[0, 0.05, 0.1, 0.2, 0.3, 0.5, 0.8, 1, 1.5, 1.8, 3, 5, 10, 30, +Inf]` |
+| `view_load_phase_duration_seconds` | ![Development](https://img.shields.io/badge/-development-blue) | Histogram | `s` | 页面加载阶段耗时      | `phase_duration_ms[load_phase] / 1000` | `[0, 0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 30, +Inf]` |
 
 - *[1]* 同一 `view.id` 下，每项 Web Vital 取有效样本的最大值。
 - *[2]* Google 已在 Core Web Vitals 中[用 INP 取代 FID](https://web.dev/blog/inp-cwv-launch)。
@@ -365,13 +368,13 @@ Session                    一次会话
 | --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PV                    | `page_views`   | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                                                            |
 | UV（自选时段）              | `view`         | `COUNT(DISTINCT attributes.user.id)`                                                                                                                          |
-| JS 异常会话数              | `sessions`     | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))`                                                                                       |
-| API 请求失败数             | `api_requests` | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}]))`                                                                                   |
-| 静态资源加载失败数             | `asset_loads`  | `sum(sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))`                                                                                    |
+| JS 异常会话数              | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                  |
+| API 请求失败数             | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))`                                                                              |
+| 静态资源加载失败数             | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))`                                                                               |
 | ~~API 请求失败会话数~~ *[1]* | --             | --                                                                                                                                                            |
 | ~~静态资源失败会话数~~ *[1]*   | --             | --                                                                                                                                                            |
-| API 请求成功率             | `api_requests` | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))`                                |
-| 静态资源加载成功率             | `asset_loads`  | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| API 请求成功率             | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))`                      |
+| 静态资源加载成功率             | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | ~~未恢复告警~~ *[2]*       | --             | --                                                                                                                                                            |
 
 - *[1]* **指标替换**：移除「API 请求失败会话数」和「静态资源失败会话数」，改用「API 请求失败数」和「静态资源加载失败数」。前者需要查 `span` 明细按会话去重，后者可直接复用现有指标，也与竞品总览的统计方式一致。
@@ -388,11 +391,11 @@ Session                    一次会话
 | UV（自然小时） | `hourly_unique_visitors` | `last_over_time(hourly_unique_visitors[1h])` |
 | UV（自然日） | `daily_unique_visitors` | `last_over_time(daily_unique_visitors[1d])` |
 | UV（其他粒度） | `view` | `COUNT(DISTINCT attributes.user.id)` |
-| JS 异常会话数 | `sessions` | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))` |
-| API 请求失败数 | `api_requests` | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}]))` |
-| 静态资源加载失败数 | `asset_loads` | `sum(sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))` |
-| API 请求成功率 | `api_requests` | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 静态资源加载成功率 | `asset_loads` | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| JS 异常会话数 | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))` |
+| API 请求失败数 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))` |
+| 静态资源加载失败数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
+| API 请求成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 静态资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 
 #### 3）页面排行
 
@@ -402,25 +405,25 @@ Session                    一次会话
 | ---------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PV *[2]*         | `page_views`       | `sum by (url_template) (sum_over_time(page_views[${interval:auto}]))`                                                                                                |
 | LCP P75          | `view_lcp_seconds` | `histogram_quantile(0.75, sum by (le, url_template) (rate(view_lcp_seconds_bucket[${interval:auto}])))`                                                              |
-| 异常数              | `errors`           | `sum by (url_template) (sum_over_time(errors[${interval:auto}]))`                                                                                                    |
-| 异常 View 占比 *[3]* | `views`            | `sum by (url_template) (sum_over_time(views{code_type="exception"}[${interval:auto}])) / sum by (url_template) (sum_over_time(views[${interval:auto}]))`             |
-| 请求数              | `api_requests`     | `sum by (url_template) (sum_over_time(api_requests[${interval:auto}]))`                                                                                              |
-| 请求成功率            | `api_requests`     | `sum by (url_template) (sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum by (url_template) (sum_over_time(api_requests[${interval:auto}]))` |
+| 异常数              | `error_count`      | `sum by (url_template) (sum_over_time(error_count[${interval:auto}]))`                                                                                               |
+| 异常 View 占比 *[3]* | `view_count`       | `sum by (url_template) (sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum by (url_template) (sum_over_time(view_count[${interval:auto}]))`   |
+| 请求数              | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count[${interval:auto}]))`                                                                                         |
+| 请求成功率            | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum by (url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
 | ~~JS 异常数~~ *[4]* | --                 | --                                                                                                                                                                   |
 | ~~请求失败数~~ *[5]*  | --                 | --                                                                                                                                                                   |
 
 - *[1]* **页面访问分析**：本期仅保留「维度分析」，暂时移除「~~资源分析~~」「~~JS 异常~~」「~~请求分析~~」。这三项已有独立场景页，另做一套界面既要重复开发，也容易让用户误以为功能不同。待各场景页设计稿定稿后，再考虑直接嵌入对应组件。
 - *[2]* **页面排行副标题**：删除「~~近 30 日 · 4,065 次页面浏览~~」，避免与概览中的总 PV 重复。
 - *[3]* **异常 View 占比**：分母只统计所选时段内首次报错或无异常结束（含超时关闭）的 View。
-- *[4]* **JS 异常数**：改名为「异常数」，因为 `errors` 还统计资源加载错误、白屏等非 JS 异常。
+- *[4]* **JS 异常数**：改名为「异常数」，因为 `error_count` 还统计资源加载错误、白屏等非 JS 异常。
 - *[5]* **请求失败数**：改用「请求数」和「请求成功率」，便于比较请求量不同的页面。
 
 #### 4）问题摘要
 
 | 展示项                      | 依赖数据           | 计算规则                                                                                                                                                                                                                                                |
 | ------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 失败接口 Top 5 / 失败次数 *[1]*  | `api_requests` | `topk(5, sum by (http_request_method, target_url_template) (sum_over_time(api_requests{code_type="exception"}[${interval:auto}])) > 0)`                                                                                                             |
-| 失败接口 Top 5 / 请求成功率       | `api_requests` | `sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}]))` |
+| 失败接口 Top 5 / 失败次数 *[1]*  | `api_request_count` | `topk(5, sum by (http_method, target_url_template) (sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) > 0)`                                                                                                                |
+| 失败接口 Top 5 / 请求成功率       | `api_request_count` | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))` |
 | 异常摘要 Top 5 / 异常次数 *[2]*  | `span`         | `COUNT(*) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message ORDER BY COUNT(*) DESC LIMIT 5`                                                                                                                                    |
 | ~~请求失败率~~ *[3]*          | --             | --                                                                                                                                                                                                                                                  |
 | ~~请求失败数~~ *[3]*          | --             | --                                                                                                                                                                                                                                                  |
@@ -493,9 +496,9 @@ Session                    一次会话
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 请求总数 | `api_requests` | `sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 成功率 | `api_requests` | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 异常率 | `api_requests` | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
+| 请求总数 | `api_request_count` | `sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 异常率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 请求耗时 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
 
@@ -505,9 +508,9 @@ Session                    一次会话
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 请求量 | `api_requests` | `sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 成功率 | `api_requests` | `sum(sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
-| 异常率 | `api_requests` | `sum(sum_over_time(api_requests{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_requests[${interval:auto}]))` |
+| 请求量 | `api_request_count` | `sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
+| 异常率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 耗时分布 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
 | 传输大小分布（新增） *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
@@ -518,8 +521,8 @@ Session                    一次会话
 
 | 列名 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 请求数 *[1]* | `api_requests` | `sum by (target_url_template) (sum_over_time(api_requests[${interval:auto}]))` |
-| 请求成功率 | `api_requests` | `sum by (target_url_template) (sum_over_time(api_requests{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(api_requests[${interval:auto}]))` |
+| 请求数 *[1]* | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
+| 请求成功率 | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum by (target_url_template) (rate(api_request_duration_seconds_sum[${interval:auto}])) / sum by (target_url_template) (rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | P95 耗时 | `api_request_duration_seconds` | `1000 * histogram_quantile(0.95, sum by (le, target_url_template) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
 | P99 耗时 *[2]* | `api_request_duration_seconds` | `1000 * histogram_quantile(0.99, sum by (le, target_url_template) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
@@ -538,14 +541,14 @@ Session                    一次会话
 
 | 展示项                                                     | 依赖数据                           | 计算规则                                                                                                                                                                                                                                                                                           |
 | ------------------------------------------------------- | ------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 趋势 / 请求量                                                | `api_requests`                 | `sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                                                                                                                                                |
-| 趋势 / 成功率                                                | `api_requests`                 | `sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}]))`                                            |
-| 趋势 / 异常率                                                | `api_requests`                 | `sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}]))`                                          |
-| 趋势 / 平均耗时                                               | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum{http_request_method="$method",target_url_template="$path"}[${interval:auto}])) / sum(rate(api_request_duration_seconds_count{http_request_method="$method",target_url_template="$path"}[${interval:auto}]))`                                 |
-| 趋势 / 耗时分布 *[1]*                                         | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket{http_request_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                 |
-| 趋势 / 传输大小分布（新增） *[1]*                                   | `api_transfer_size_bytes`      | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket{http_request_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                             |
-| 分布 / 全部请求（默认） | `api_requests` | `sum by ($dim) (sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path"}[${interval:auto}])))` |
-| 分布 / 仅看异常 | `api_requests` | `sum by ($dim) (sum_over_time(api_requests{http_request_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(api_requests{http_request_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
+| 趋势 / 请求量                                                | `api_request_count`            | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                                                                                                                                                   |
+| 趋势 / 成功率                                                | `api_request_count`            | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                  |
+| 趋势 / 异常率                                                | `api_request_count`            | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                |
+| 趋势 / 平均耗时                                               | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum{http_method="$method",target_url_template="$path"}[${interval:auto}])) / sum(rate(api_request_duration_seconds_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                 |
+| 趋势 / 耗时分布 *[1]*                                         | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                         |
+| 趋势 / 传输大小分布（新增） *[1]*                                   | `api_transfer_size_bytes`      | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                                     |
+| 分布 / 全部请求（默认） | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}])))` |
+| 分布 / 仅看异常 | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
 | ~~趋势 / 耗时分布（区间图）~~ *[2]*                                | --                             | --                                                                                                                                                                                                                                                                                             |
 | ~~顶部概览~~ / ~~请求次数~~、~~失败次数~~、~~失败影响用户数~~、~~平均耗时~~ *[3]* | --                             | --                                                                                                                                                                                                                                                                                             |
 | ~~趋势 / 失败影响用户数~~ *[4]*                                  | --                             | --                                                                                                                                                                                                                                                                                             |
@@ -566,10 +569,10 @@ Session                    一次会话
 
 | 展示项              | 依赖数据       | 计算规则                                                                                                                     |
 | ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 异常数              | `errors`   | `sum(sum_over_time(errors[${interval:auto}]))`                                                                           |
-| 异常 View 占比       | `views`    | `sum(sum_over_time(views{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(views[${interval:auto}]))`       |
-| 异常会话数            | `sessions` | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))`                                                  |
-| 异常会话占比           | `sessions` | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(sessions[${interval:auto}]))` |
+| 异常数              | `error_count` | `sum(sum_over_time(error_count[${interval:auto}]))`                                                                      |
+| 异常 View 占比       | `view_count` | `sum(sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(view_count[${interval:auto}]))` |
+| 异常会话数            | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                             |
+| 异常会话占比           | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(session_count[${interval:auto}]))` |
 | ~~JS 异常数~~ *[1]* | --         | --                                                                                                                       |
 | ~~异常页面数~~ *[2]*  | --         | --                                                                                                                       |
 | ~~影响用户数~~ *[3]*  | --         | --                                                                                                                       |
@@ -584,12 +587,12 @@ Session                    一次会话
 
 | 展示项              | 依赖数据       | 计算规则                                                                                                                     |
 | ---------------- | ---------- | ------------------------------------------------------------------------------------------------------------------------ |
-| 异常数              | `errors`   | `sum(sum_over_time(errors[${interval:auto}]))`                                                                           |
-| 异常 View 占比       | `views`    | `sum(sum_over_time(views{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(views[${interval:auto}]))`       |
-| 异常会话数            | `sessions` | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}]))`                                                  |
-| 异常会话占比           | `sessions` | `sum(sum_over_time(sessions{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(sessions[${interval:auto}]))` |
-| 错误来源 *[1]*       | `errors`   | `sum by (error_source) (sum_over_time(errors[${interval:auto}]))`                                                        |
-| 异常类型 Top 5 *[2]* | `errors`   | `sum by (error_type) (sum_over_time(errors[${interval:auto}]))`                                                          |
+| 异常数              | `error_count` | `sum(sum_over_time(error_count[${interval:auto}]))`                                                                      |
+| 异常 View 占比       | `view_count` | `sum(sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(view_count[${interval:auto}]))` |
+| 异常会话数            | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                             |
+| 异常会话占比           | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(session_count[${interval:auto}]))` |
+| 错误来源 *[1]*       | `error_count` | `sum by (error_source) (sum_over_time(error_count[${interval:auto}]))`                                                   |
+| 异常类型 Top 5 *[2]* | `error_count` | `sum by (error_type) (sum_over_time(error_count[${interval:auto}]))`                                                     |
 | ~~JS 异常数~~ *[3]* | --         | --                                                                                                                       |
 | ~~异常页面数~~ *[4]*  | --         | --                                                                                                                       |
 | ~~影响用户数~~ *[4]*  | --         | --                                                                                                                       |
@@ -641,9 +644,9 @@ Session                    一次会话
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 资源加载次数 | `asset_loads` | `sum(sum_over_time(asset_loads[${interval:auto}]))` |
-| 资源加载失败数 | `asset_loads` | `sum(sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))` |
-| 资源加载成功率 | `asset_loads` | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count[${interval:auto}]))` |
+| 资源加载失败数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
+| 资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时（新增） | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
 | 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
 | ~~资源加载失败率~~ *[2]* | -- | -- |
@@ -659,11 +662,11 @@ Session                    一次会话
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 资源加载次数 | `asset_loads` | `sum(sum_over_time(asset_loads[${interval:auto}]))` |
-| 资源加载成功率（新增） | `asset_loads` | `sum(sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count[${interval:auto}]))` |
+| 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
 | 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
-| 各资源类型加载失败数 *[2]* | `asset_loads` | `sum by (resource_type) (sum_over_time(asset_loads{code_type="exception"}[${interval:auto}]))` |
+| 各资源类型加载失败数 *[2]* | `asset_load_count` | `sum by (resource_type) (sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
 | 资源传输大小（新增） *[3]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
 | ~~静态资源加载数~~ *[4]* | -- | -- |
 | ~~静态资源耗时~~ *[1]* | -- | -- |
@@ -680,8 +683,8 @@ Session                    一次会话
 
 | 列名                                 | 依赖数据                          | 计算规则                                                                                                                                                                                                              |
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 加载次数 *[1]*                         | `asset_loads`                 | `sum by (target_url_template) (sum_over_time(asset_loads[${interval:auto}]))`                                                                                                                                     |
-| 加载成功率                              | `asset_loads`                 | `sum by (target_url_template) (sum_over_time(asset_loads{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(asset_loads{code_type=~"success\|exception"}[${interval:auto}]))` |
+| 加载次数 *[1]*                         | `asset_load_count`            | `sum by (target_url_template) (sum_over_time(asset_load_count[${interval:auto}]))`                                                                                                                                |
+| 加载成功率                              | `asset_load_count`            | `sum by (target_url_template) (sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时                             | `asset_load_duration_seconds` | `1000 * sum by (target_url_template) (rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum by (target_url_template) (rate(asset_load_duration_seconds_count[${interval:auto}]))`                        |
 | P95 加载耗时                           | `asset_load_duration_seconds` | `1000 * histogram_quantile(0.95, sum by (le, target_url_template) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))`                                                                                  |
 | P99 加载耗时                           | `asset_load_duration_seconds` | `1000 * histogram_quantile(0.99, sum by (le, target_url_template) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))`                                                                                  |
@@ -704,14 +707,14 @@ Session                    一次会话
 
 | 展示项                 | 依赖数据                          | 计算规则                                                                                                                                                                                                                             |
 | ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 趋势 / 资源加载次数 | `asset_loads` | `sum(sum_over_time(asset_loads{target_url_template="$path"}[${interval:auto}]))` |
-| 趋势 / 资源加载成功率（新增） | `asset_loads` | `sum(sum_over_time(asset_loads{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_loads{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
+| 趋势 / 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}]))` |
+| 趋势 / 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
 | 趋势 / 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count{target_url_template="$path"}[${interval:auto}]))` |
 | 趋势 / 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket{target_url_template="$path"}[${interval:auto}])))` |
-| 趋势 / 各资源类型加载失败数 *[2]* | `asset_loads` | `sum by (resource_type) (sum_over_time(asset_loads{target_url_template="$path",code_type="exception"}[${interval:auto}]))` |
+| 趋势 / 各资源类型加载失败数 *[2]* | `asset_load_count` | `sum by (resource_type) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}]))` |
 | 趋势 / 资源传输大小（新增） *[3]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
-| 分布 / 全部加载（默认） | `asset_loads` | `sum by ($dim) (sum_over_time(asset_loads{target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_loads{target_url_template="$path"}[${interval:auto}])))` |
-| 分布 / 仅看异常 | `asset_loads` | `sum by ($dim) (sum_over_time(asset_loads{target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_loads{target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
+| 分布 / 全部加载（默认） | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])))` |
+| 分布 / 仅看异常 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
 | ~~加载失败影响用户数~~ *[4]* | -- | -- |
 | ~~资源加载记录~~、~~失败加载记录~~ *[5]* | -- | -- |
 | ~~元素加载错误记录~~ *[6]* | -- | -- |
@@ -727,7 +730,7 @@ Session                    一次会话
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 白屏次数 *[1]* | `errors` | `sum(sum_over_time(errors{error_source="blank_screen"}[${interval:auto}]))` |
+| 白屏次数 *[1]* | `error_count` | `sum(sum_over_time(error_count{error_source="blank_screen"}[${interval:auto}]))` |
 | 根元素缺失次数 | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.blank_screen.reason = 'missing_root'` |
 | 视口空白次数 | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.blank_screen.reason = 'empty_viewport'` |
 | 受影响 View 数 *[1]* | `span` | `COUNT(DISTINCT (attributes.session.id, attributes.view.id)) WHERE attributes.span_type = 'error' AND attributes.error.source = 'blank_screen'` |
@@ -736,7 +739,7 @@ Session                    一次会话
 | 记录 / 空白点数量 | `span` | `attributes.blank_screen.empty_sample_count` |
 | 记录 / 空白点占比 | `span` | `attributes.blank_screen.empty_ratio` |
 
-- *[1]* **分组与归桶**：白屏页面列表支持按页面路径或浏览器分组，`errors` 按白屏上报分钟归桶，需按所属 View 开始时间归桶时关联 `view` 与白屏 Error Span。
+- *[1]* **分组与归桶**：白屏页面列表支持按页面路径或浏览器分组，`error_count` 按白屏上报分钟归桶，需按所属 View 开始时间归桶时关联 `view` 与白屏 Error Span。
 - *[2]* **白屏 View 占比**：取受影响 View 数（`[a]`）除以同筛选维度下的 PV（`[b]`）。
 
 ## 0x05 竞品对照
