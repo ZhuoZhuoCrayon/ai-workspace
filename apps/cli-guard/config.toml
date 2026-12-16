@@ -11,6 +11,7 @@ api = true
 
 [scan.network]
 # Match domains and subdomains, case-insensitively. An empty list disables this check.
+# A list applies to all CLIs. To scope by CLI, use e.g. { gh = ["corp.example"] }.
 blocked_domains = []
 # Block every valid IPv4/IPv6 address except these networks.
 block_ips = true
