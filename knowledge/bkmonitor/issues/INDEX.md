@@ -3,6 +3,7 @@
 
 | 文件                                                                                                     | 标签                                                        | 摘要                                                      | 更新日期       |
 |------|------|------|---------|
+| [APM 配置中心](./2026-12-16-apm-config-center/README.md) | `apm` `config-center` `sdk` `collector` `rpc` | 统一维护应用和服务配置，供 Collector 本地处理与不同 SDK 拉取时复用 | 2026-12-16 |
 | [APM 服务数据状态下沉到后台服务发现](./2026-09-16-apm-service-data-status-heartbeat/README.md) | `apm` `data-status` `discover` `heartbeat` `topo-node` `log` `profiling` | 由各 telemetry 发现器落盘服务级数据心跳，让应用详情读取心跳判定状态，SaaS 下线请求侧状态重算 | 2026-12-10 |
 | [优化首页 TraceID 全局搜索的预计算延迟](./2026-05-02-overview-trace-id-low-latency-search/README.md) | `overview` `search` `apm` `trace` `pre-calculate` `low-latency` | 双路径并行收集 Trace 命中，流式累计 TopK=3，并用绝对 5s deadline 收口 | 2026-11-04 |
 | [APM 日志存储支持切换 ES 集群](./2026-10-23-apm-log-storage-cluster-switch/README.md) | `apm` `log` `storage` `frontend` | 补齐日志存储集群编辑入口，复用既有配置链路 | 2026-10-23 |

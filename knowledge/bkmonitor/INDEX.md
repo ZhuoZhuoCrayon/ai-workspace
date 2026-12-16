@@ -8,6 +8,7 @@
 
 | 需求 | 标签 | 状态 | 更新日期 |
 |------|------|------|----------|
+| [APM 配置中心](./issues/2026-12-16-apm-config-center/README.md) | `apm` `config-center` `sdk` `collector` `rpc` | RPC 分桶已通过 bkte 隔离实例热加载验证，SDK 拉取待接入 | 2026-12-16 |
 | [APM 服务数据状态下沉到后台服务发现](./issues/2026-09-16-apm-service-data-status-heartbeat/README.md) | `apm` `data-status` `discover` `heartbeat` `topo-node` `log` `profiling` | 主体改造与后续优化已合入；常规 Trace 发现切换 UnifyQuery 完成复审，待处理 P1 项后合入 | 2026-12-10 |
 | [优化首页 TraceID 全局搜索的预计算延迟](./issues/2026-05-02-overview-trace-id-low-latency-search/README.md) | `overview` `search` `apm` `trace` `pre-calculate` `low-latency` | 批量 TraceID 检索后端复查通过，待合入；5s 目标待收口 | 2026-11-04 |
 | [APM 日志存储支持切换 ES 集群](./issues/2026-10-23-apm-log-storage-cluster-switch/README.md) | `apm` `log` `storage` `frontend` | 方案完成，待开发 | 2026-10-23 |

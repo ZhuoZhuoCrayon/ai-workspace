@@ -1,6 +1,6 @@
 # 知识库索引
 
-> 最后更新：2026-12-15
+> 最后更新：2026-12-16
 
 ## 0x01 项目知识
 
@@ -8,7 +8,7 @@
 |------|------|------|------|
 | ai-workspace | [ai-workspace/](./ai-workspace/INDEX.md) | 8 篇 | AI 工作区 — 知识管理与多项目协作中枢 |
 | bk-cli | [bk-cli/](./bk-cli/INDEX.md) | 0 篇 | 蓝鲸平台 API 命令行工具 |
-| bkmonitor | [bkmonitor/](./bkmonitor/INDEX.md) | 56 篇 | 蓝鲸监控平台（bk-monitor/bkmonitor） |
+| bkmonitor | [bkmonitor/](./bkmonitor/INDEX.md) | 57 篇 | 蓝鲸监控平台（bk-monitor/bkmonitor） |
 | bkm-skills | [bkm-skills/](./bkm-skills/INDEX.md) | 6 篇 | BlueKing Monitor Skills |
 | bk-product-designs | [bk-product-designs/](./bk-product-designs/INDEX.md) | 0 篇 | 蓝鲸监控产品设计协作仓库 |
 | bkmonitor_mcp | [bkmonitor_mcp/](./bkmonitor_mcp/INDEX.md) | 1 篇 | 蓝鲸监控 MCP Server |
@@ -22,8 +22,8 @@
 
 ## 0x02 最近更新
 
+- 2026-12-16：更新 [APM 配置中心](./bkmonitor/issues/2026-12-16-apm-config-center/README.md)。
 - 2026-12-15：更新 [RUM 分析数据协议](./bkmonitor/articles/2026-11-30-rum-analytics-protocol/README.md)。
 - 2026-12-10：更新 [APM 服务数据状态下沉到后台服务发现](./bkmonitor/issues/2026-09-16-apm-service-data-status-heartbeat/README.md)。
 - 2026-12-04：归档 [RUM Span 详情的基础信息设计](./bkmonitor/articles/2026-12-04-rum-span-detail/README.md)。
 - 2026-12-02：更新 [Super-Agent 如何把企微消息和 GitHub 事件归入事项](./ai-workspace/articles/2026-12-02-superagent-event-routing/README.md)。
-- 2026-11-17：归档 [从会话到瀑布图：六家 RUM 平台交互调研](./bkmonitor/articles/2026-11-17-rum-session-waterfall/README.md)。
