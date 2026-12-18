@@ -4,7 +4,7 @@ tags: [rum, apm, query, span, view, session, factory, unify-query, semconv]
 issue: ./README.md
 description: 通过统一 Target、查询基类、Level 工厂和语义字段目录收敛 RUM 与 APM 查询
 created: 2026-08-07
-updated: 2026-12-10
+updated: 2026-12-16
 ---
 
 # RUM 分层统一查询 —— 实施方案
@@ -737,6 +737,8 @@ def build(
 
 会话时间线沿用 **Handler 准备数据，Builder 组装协议**。
 
+新版时间轴的「连续同类事件」仅影响展示，接口保留各条记录。同一父节点下连续通过 Fetch 加载静态资源时，允许 `span_name` 不同。静态资源按 `attributes.url.full` 路径后缀识别，详见 `packages/rum_web/docs/api/search.md` §2.12.4。普通 Fetch 和 XHR 请求仍按 `attributes.resource.type` 与 `span_name` 分组。
+
 ```text
 SpanLevelHandler.timeline(session_id | view_id)
   ├─ self.query.query_list(...)                   # 按查询范围查询全部 Span
@@ -851,6 +853,7 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 {
   "default_sort": ["-end_time"],
   "span_type_display_fields": {"{span_type}": []},
+  "span_type_resident_fields": {"{span_type}": []},
   "fields": [
     {
       "field_name": "span_name",
@@ -971,7 +974,7 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 - *[2] `is_real` 区分原始字段与计算、虚拟字段。*
 - *[3] `field_unit` 是原始字段的可选上报单位，如 `us`、`ms`、`s`。*
 - *[4] `field_display_type` 是可选展示类型，支持 `datetime` 和 `duration`；消费方根据 `field_unit` 换算原始值。*
-- *[5] `groups[].supported_span_types` 与 `span_type_display_fields` 只在 Span 视图下返回。*
+- *[5] `groups[].supported_span_types`、默认列 `span_type_display_fields` 和常驻筛选 `span_type_resident_fields` 只在 Span 视图下返回。*
 - *[6] `is_list = false` 的字段不进入可选列表列；检索与分析能力分别由 `is_searchable` 和 `is_agg` 声明。*
 - *[7] `option_values` 存在别名时，字段分析和候选值使用 `{alias}（{value}）` 展示，列表使用 `{alias}`。*
 - *[8] `rating_config` 按数组顺序匹配。`value` 是包含性上界，单位沿用字段的 `field_unit`；未设置 `value` 的末项承接剩余值。*
@@ -1000,7 +1003,9 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 
 `--` 表示空值，成员全空时返回 `null`。浏览器名称可包含空格，版本不含空格，由配置的正则完成反解。虚拟字段只支持 `equal` 和 `not_equal`；多值匹配取 OR，多值排除取 AND。Top-K 完整归并后截断；排序复用普通字段逻辑，并为虚拟排序追加默认时间与记录 ID。
 
-复合配置附在 `span_name`、`attributes.view.url_template`、`virtual.browser`、`attributes.error.source`、`attributes.resource.size` 上；Session 的会话配置附在 `attributes.session.id`。页面与环境配置跨视角复用，资源获取方式直接引用 `attributes.resource.delivery_type`。`show_if` 同一字段的候选值取 OR，不同字段取 AND。
+复合配置附在 `span_name`、`attributes.view.url_template`、`virtual.browser`、`attributes.error.source`、`attributes.resource.size` 和 `attributes.websocket.phase` 上。Session 的会话配置附在 `attributes.session.id`。页面与环境配置跨视角复用，资源获取方式直接引用 `attributes.resource.delivery_type`。`show_if` 同一字段的候选值取 OR，不同字段取 AND。
+
+WebSocket 每行展示一次事件，时间取 `start_time`。`span_name` 列第一行只展示 Span 名称，第二行以纯文本展示连接地址。连接阶段列在 `error` 时补充出错阶段，在 `close` 时补充关闭码。连接阶段和连接 ID 均为常驻筛选字段，连接 ID 支持精确检索，不作为分析维度。
 
 在 `span_name` 列，状态码徽标仅在 `xhr`、`fetch` 和 `iframe` 资源上报 `attributes.http.response.status_code` 时展示。请求方法徽标仅在 `xhr` 和 `fetch` 资源上展示。
 
@@ -1848,6 +1853,8 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-16 17:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`e6875ac3b3`）补充 Fetch 加载静态资源的时间轴折叠规则<br />[b] 文档中的 21 种后缀已与 RUM 分析协议核对，前端尚未实现该例外 |
+| `2026-12-16 16:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`2b2977dcc1`）通过后端 `view_config` 配置 WebSocket 事件列表的七列布局和筛选分组，移除名称列重复的类型标签<br />[b] RUM 后端与语义字段测试 1,022 项通过，Ruff 和 PreCI 通过<br />[c] 尚未验证线上样本和页面展示 |
 | `2026-12-15 11:00` | [a] 复查 [#13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) 的 `9fbf57f`，未发现阻塞问题，发布 COMMENT<br />[b] 时间线投影恢复关联 ID：View 带 `view.id`、Action 带 `action.id`、Resource / Error / Long Task 带 `action.ids`，供前端详情抽屉的关联查询使用<br />[c] 字段由 `_RECORD_FILTERS` 派生进对应查询组，已在 `SpanSpec` 注册，不影响 #13708 对大字段的瘦身 |
 | `2026-12-10 17:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `9b9fe30`，两处 P1 均已修复，3 条线程已 resolve<br />[b] 彻底移除响应中的 `view.started_at` 回填与布尔 `error`，View 排序改用 `origin_data.start_time`<br />[c] `query_timeline` 按生命周期 / 事件 / 成员三组下推字段，各组 `limit=10000` 合并后截断前 10000，等价于原全局查询，测试已覆盖<br />[d] 前端改读 `start_time` 为后续项（后端先发 bkop）；本地依赖缺失未跑测试 |
 | `2026-12-10 16:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `afbc0bb`：Gzip 抽成公共 `NegotiatedGZipMiddleware`，删除 `resource.url` 与 `view.started_at` 语义定义，`query_timeline` 通过 `values()` 指定返回字段<br />[b] 仍有两处 P1：响应回填微秒值的 `view.started_at` 并保留 `error`；单组字段清单让 `timing.*` 和完整 `events` 随所有成员返回，应按 Span 类型拆分查询<br />[c] ai-docs 的 MR `!139` 将 `outcome.type`、`view.started_at`、`view.version` 标为废弃，与 bk-rum 停报清单一致 |
@@ -1929,6 +1936,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
+| 🔄 | `feat/rum-websocket-events/#1010158081141289721` | RUM WebSocket 事件列表展示连接阶段和连接 ID | [TencentBlueKing/bk-monitor #13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910) |
 | ✅ | `feat/rum-timeline-keep-action-and-view-ids/#1010158081141227930` | 时间线投影恢复 View、Action 关联 ID 字段 | [TencentBlueKing/bk-monitor #13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) |
 | ✅ | `feat/rum-timeline-on-demand/#1010158081140993499` | 时间线记录按类型裁剪并支持 Gzip，降低响应大小 | [TencentBlueKing/bk-monitor #13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) |
 | 🔄 | `feat/rum-detail-basic-info/#1010158081141082961` | RUM 详情接口适配新版基础信息展示 | [TencentBlueKing/bk-monitor #13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772) |
