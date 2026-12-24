@@ -4,6 +4,9 @@ import { BridgeError, isAgentName } from "./types.js";
 import type { AgentName } from "./types.js";
 import { MODEL_PRESETS } from "./agents/presets.js";
 
+// 企微流式消息最多刷新 10 分钟，预留 30 秒给发送队列和网络延迟。
+export const MAX_WECOM_STREAM_WINDOW_MS = 570_000;
+
 export const DEFAULT_TASK_TIMEOUTS = {
   idleTimeoutMs: 600_000,
   hardTimeoutMs: 3_600_000,
@@ -200,9 +203,9 @@ export function loadConfig(file: string): Config {
       ),
       streamWindowMs: integer(
         wecom.streamWindowMs,
-        300_000,
+        MAX_WECOM_STREAM_WINDOW_MS,
         5000,
-        300_000,
+        MAX_WECOM_STREAM_WINDOW_MS,
         "streamWindowMs",
       ),
     },

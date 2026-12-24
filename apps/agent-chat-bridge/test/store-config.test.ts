@@ -62,6 +62,11 @@ test("配置拒绝旧执行器和错误类型，相对路径按配置目录解�
     assert.equal(cfg.agents.cursor.writable, false);
     assert.equal(cfg.idleTimeoutMs, 600_000);
     assert.equal(cfg.hardTimeoutMs, 3_600_000);
+    assert.equal(cfg.wecom.streamWindowMs, 570_000);
+    for (const streamWindowMs of [300_000, 570_000]) {
+      writeFileSync(file, JSON.stringify({ wecom: { streamWindowMs } }));
+      assert.equal(loadConfig(file).wecom.streamWindowMs, streamWindowMs);
+    }
     for (const invalid of [
       { defaultAgent: "claude" },
       { agents: { claude: {} } },
@@ -74,6 +79,7 @@ test("配置拒绝旧执行器和错误类型，相对路径按配置目录解�
       { hardTimeoutMs: -1 },
       { idleTimeoutMs: "600000" },
       { wecom: { allowedUsers: ["*"] } },
+      { wecom: { streamWindowMs: 570_001 } },
       { agents: { codex: { models: ["--bad"] } } },
     ]) {
       writeFileSync(file, JSON.stringify(invalid));

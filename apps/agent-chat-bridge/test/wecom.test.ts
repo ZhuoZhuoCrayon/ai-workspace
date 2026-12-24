@@ -90,6 +90,33 @@ test("流更新合并、固定 stream ID、终态只发一次", async () => {
   assert.deepEqual(mock.pushes, []);
 });
 
+test("默认窗口内沿用原消息，满 570 秒才切换到主动推送", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const elapsed of [569_999, 570_000]) {
+    const mock = sender();
+    const reply = new WeComReply(
+      mock.client,
+      new DeliveryQueue(0),
+      frame,
+      "user",
+      logger,
+    );
+    await reply.update("开始");
+    t.mock.timers.tick(elapsed);
+    await reply.finish("结果");
+    assert.equal(mock.streams.length, 2);
+    assert.equal(mock.streams[0]?.id, mock.streams[1]?.id);
+    assert.equal(mock.streams[1]?.finish, true);
+    if (elapsed < 570_000) {
+      assert.equal(mock.streams[1]?.text, "结果");
+      assert.deepEqual(mock.pushes, []);
+    } else {
+      assert.match(mock.streams[1]!.text, /仍在处理/);
+      assert.deepEqual(mock.pushes, [{ target: "user", text: "结果" }]);
+    }
+  }
+});
+
 test("长任务提前封口，终稿通过主动消息交付；UTF-8 分片不丢字节", async () => {
   const mock = sender(),
     reply = new WeComReply(

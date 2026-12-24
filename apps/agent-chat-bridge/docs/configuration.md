@@ -141,7 +141,7 @@ Codex 需要查询 GitHub 时，在已有配置的 `agents.codex` 中设置 `wri
 | --- | --- | --- | --- |
 | `wecom.allowedUsers` | string[] | `[]` | 首次配对写入，也可手工维护明确的用户 ID，拒绝 `*` |
 | `wecom.updateIntervalMs` | integer | `1500` | 流式更新合并间隔，范围 `1000`～`60000` 毫秒 |
-| `wecom.streamWindowMs` | integer | `300000` | 进度消息窗口，范围 `5000`～`300000` 毫秒 |
+| `wecom.streamWindowMs` | integer | `570000` | 进度消息窗口，范围 `5000`～`570000` 毫秒。默认在[企微 10 分钟流式刷新上限](https://developer.work.weixin.qq.com/document/path/101463)前预留 30 秒，之后另行推送结果 |
 
 凭据使用 `WECOM_BOT_ID` 和 `WECOM_BOT_SECRET`。显式环境变量优先于配置文件同目录的 `.env`，凭据不写入 JSON。
 

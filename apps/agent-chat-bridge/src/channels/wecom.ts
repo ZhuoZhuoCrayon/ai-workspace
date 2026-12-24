@@ -5,6 +5,7 @@ import { portableLinks } from "./links.js";
 import { stripBotMention, splitMarkdownByBytes } from "./text.js";
 import { randomUUID } from "node:crypto";
 import { setTimeout as delay } from "node:timers/promises";
+import { MAX_WECOM_STREAM_WINDOW_MS } from "../config.js";
 import type {
   WSClient,
   TextMessage,
@@ -124,7 +125,7 @@ export class WeComReply implements Reply {
     private readonly target: string,
     private readonly logger: Logger,
     private readonly intervalMs = 2500,
-    private readonly windowMs = 280_000,
+    private readonly windowMs = MAX_WECOM_STREAM_WINDOW_MS,
     private readonly workspace?: string,
   ) {}
 
