@@ -1,6 +1,6 @@
 # 知识库索引
 
-> 最后更新：2026-12-16
+> 最后更新：2026-12-25
 
 ## 0x01 项目知识
 
@@ -22,8 +22,8 @@
 
 ## 0x02 最近更新
 
+- 2026-12-25：更新 [RUM 分析数据协议](./bkmonitor/articles/2026-11-30-rum-analytics-protocol/README.md)。
 - 2026-12-16：更新 [APM 配置中心](./bkmonitor/issues/2026-12-16-apm-config-center/README.md)。
-- 2026-12-15：更新 [RUM 分析数据协议](./bkmonitor/articles/2026-11-30-rum-analytics-protocol/README.md)。
 - 2026-12-10：更新 [APM 服务数据状态下沉到后台服务发现](./bkmonitor/issues/2026-09-16-apm-service-data-status-heartbeat/README.md)。
 - 2026-12-04：归档 [RUM Span 详情的基础信息设计](./bkmonitor/articles/2026-12-04-rum-span-detail/README.md)。
 - 2026-12-02：更新 [Super-Agent 如何把企微消息和 GitHub 事件归入事项](./ai-workspace/articles/2026-12-02-superagent-event-routing/README.md)。
