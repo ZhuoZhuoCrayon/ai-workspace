@@ -21,4 +21,6 @@ description: >
 
 写作前阅读五份通用规范：[标题](references/common/title.md)、[段落与载体](references/common/paragraph.md)、[文本](references/common/text.md)、[数字](references/common/number.md)、[标点](references/common/marks.md)。
 
+编写或审查遥测协议文档时，按 [OTel 语义约定文档写法](references/otel-semantic-conventions.md) 组织字段表、注脚和枚举。
+
 润色时按文体选读[改写示例](references/humanizer.md)。
