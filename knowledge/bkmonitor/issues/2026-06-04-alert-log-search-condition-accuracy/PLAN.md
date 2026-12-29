@@ -4,7 +4,7 @@ tags: [alert, log, log-relation, query-string, alert-drilling, lucene]
 issue: ./README.md
 description: 将日志告警关联日志的过滤语义收敛到 keyword 与 addition 的模式边界，修复 query_string 模式下的范围扩大
 created: 2026-06-04
-updated: 2026-06-09
+updated: 2026-12-28
 ---
 
 # 【告警中心】优化关联日志条件构造不准确的问题 —— 实施方案
@@ -94,9 +94,9 @@ build_log_search_condition(
 is_clustering = bool(clustering_type and clustering_index_set_id)
 ```
 
-聚类场景继续执行：
+聚类场景调用 `build_log_search_condition(..., is_merge2keyword=False)`，通过 `addition` 传递签名和业务维度。
 
-- 调用 `build_log_search_condition(..., is_merge2keyword=False)`。
+`get_log_clustering_filter_dict` 为通知和告警详情统一选择签名字段。新版策略直接使用 `signature`。旧版暴增和新类策略仅在启用的聚类路由将 `signature` 映射到 `__log_signature` 时使用该别名，其他情况沿用原有 `__dist_*` 字段。
 
 ## 0x03 开发方案
 
@@ -121,7 +121,7 @@ is_clustering = bool(clustering_type and clustering_index_set_id)
 | `contains` | `INCLUDE` |
 | `not contains` | `NOT_INCLUDE` |
 
-### b. `build_log_search_condition`
+### b. `build_log_search_condition` 的条件合并逻辑
 
 改动文件：`bkmonitor/utils/alert_drilling.py`。
 
@@ -136,7 +136,7 @@ is_clustering = bool(clustering_type and clustering_index_set_id)
 5. 合并成功后将 `addition` 置为 `[]`。
 6. 不满足合并条件时保持原返回。
 
-### c. `DefaultTarget.list_related_log_targets`
+### c. `DefaultTarget.list_related_log_targets` 的关联日志查询
 
 改动文件：`packages/fta_web/alert_v2/target.py`。
 
@@ -179,6 +179,8 @@ is_clustering = bool(clustering_type and clustering_index_set_id)
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-28 16:00` | [PR #14150 评审](https://github.com/TencentBlueKing/bk-monitor/pull/14150#pullrequestreview-6527837374)未发现阻塞问题。<br />SQLite 内存库下 61 项相关测试和 4 项源日志对照测试通过，未验证线上日志命中和通知发送。 |
+| `2026-12-26 23:00` | [PR #14135 已批准](https://github.com/TencentBlueKing/bk-monitor/pull/14135#pullrequestreview-6515277517)，待合入。<br />超限取样和无样本回查问题已修复，48 项单测通过。<br />分组值含竖线时仍可能误用其他组的负责人和备注，按 P2 记录，不阻塞合入。 |
 | `2026-06-04 01:00` | [a] 确认前端语句模式忽略 `addition`。<br />[b] 方案收敛为有效 `keyword` 合并过滤语义，聚类豁免。<br />[c] 合并成功后清空 `addition`，避免双载体并存。 |
 | `2026-06-09 17:22` | [a] PR #10991 首轮 review 指出 `agg_condition.value` 需规范为 list，避免 `QueryStringGenerator` 对 scalar value 生成错误 Lucene。<br />[b] 建议聚类信息未命中时返回 `("", "")`，删除 `assert` 类型收窄。 |
 | `2026-06-09 19:52` | [a] PR #10991 已修复 review 线程，并补充 scalar value、空 value、无聚类标签返回值等单测。<br />[b] 已完成复查并 approve，PR 当前 review 状态为 `APPROVED`。 |
@@ -201,3 +203,5 @@ is_clustering = bool(clustering_type and clustering_index_set_id)
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
 | ✅ | `feat/alert_relate_log_search_condition_accuracy/#1010158081135029831` | 里程碑 1：日志告警关联日志 query_string 模式过滤语义收敛 | [TencentBlueKing/bk-monitor #10991](https://github.com/TencentBlueKing/bk-monitor/pull/10991) |
+| ✅ | `fix/clustering-empty-dimension-log-example` | 里程碑 2：修复空维度聚类告警的关联日志查询 | [TencentBlueKing/bk-monitor #14135](https://github.com/TencentBlueKing/bk-monitor/pull/14135) |
+| 🔄 | `fix/legacy-clustering-signature-route` | 里程碑 3：兼容小型化聚类路由下旧策略的日志查询 | [TencentBlueKing/bk-monitor #14150](https://github.com/TencentBlueKing/bk-monitor/pull/14150) |

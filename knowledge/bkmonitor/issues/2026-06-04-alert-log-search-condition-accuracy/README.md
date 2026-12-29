@@ -3,7 +3,7 @@ title: 【告警中心】优化关联日志条件构造不准确的问题
 tags: [alert, log, log-relation, query-string, alert-drilling, lucene]
 description: 修复日志告警关联日志在 query_string 模式下忽略策略过滤条件，导致查询范围大于实际告警范围的问题
 created: 2026-06-04
-updated: 2026-06-04
+updated: 2026-12-28
 ---
 
 # 【告警中心】优化关联日志条件构造不准确的问题
@@ -29,7 +29,7 @@ updated: 2026-06-04
 
 - 关联日志默认查询范围与日志告警策略触发范围一致。
 - 无有效 `query_string` 的策略继续使用 UI 过滤模式。
-- 日志聚类告警继续使用现有 `addition` 过滤，不破坏聚类签名和敏感度过滤。
+- 日志聚类告警继续使用现有 `addition` 过滤，按聚类路由选择签名字段，兼容尚未迁移的旧策略。
 
 ## 0x02 实现路线
 
