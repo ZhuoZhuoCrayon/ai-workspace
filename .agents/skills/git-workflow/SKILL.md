@@ -11,6 +11,10 @@ description: >
 
 默认按工作区规范提交。用户明确指定其他项目时遵循目标项目规范，不能仅凭知识库路径中的项目名切换流程。
 
+除非用户明确指定，所有仓库均沿用生效的 Git 身份和签名配置。不要根据历史提交的作者信息改写 `user.name` 或 `user.email`。
+
+GitHub 仓库使用 GPG 签名时，提交前用 `git var GIT_COMMITTER_IDENT` 核对提交者邮箱，确保它已在 GitHub 验证并绑定到签名密钥。若不匹配，先检查多个 worktree 默认共享的仓库配置。
+
 ## 0x02 非工作区项目提交
 
 读取目标项目的 `AGENTS.md`、贡献指南和提交历史，再确定分组与 commit message。项目规范优先。已配置专用交付流程时，按对应技能准备提交检查，建单、提交、推送和创建评审只执行用户授权的阶段。
@@ -56,7 +60,7 @@ git rebase origin/master
 
 `make private-pull` 只做快进。不能快进时用上面的 rebase。
 
-按 `0x03` 的 Conventional Commits 和分组规则提交。作者使用该仓库已配置的 `user.name` 与 `user.email`。
+按 `0x03` 的 Conventional Commits 和分组规则提交。
 
 ```bash
 git add <paths>
