@@ -743,8 +743,8 @@ def build(
 
 ```text
 SpanLevelHandler.timeline(session_id | view_id)
-  ├─ self.query.query_list(...)                   # 按查询范围查询全部 Span
-  └─ timeline_builder.build(spans, view_id)
+  ├─ self.query.query_timeline(...)               # 分组查询时间线字段
+  └─ timeline_builder.build(spans)
        └─ _timeline_record(span, related_spans)     # 每个节点按类型投影一条 record
 ```
 
@@ -784,12 +784,19 @@ def build(spans: Sequence[dict[str, Any]], view_id: str | None = None) -> dict[s
 
 | 部分 | 返回内容 |
 | --- | --- |
-| `origin_data` | [a] `span_name`、`start_time`、`elapsed_time`<br />[b] `attributes` 只含 `span_type`、该类型的展示字段和关联 ID：View 带 `view.id`，Action 带 `action.id`，Resource / Error / Long Task 带 `action.ids`<br />[c] `status` 恒为对象，默认只含 `code`，Custom 另含 `message`<br />[d] `links` 只保留首个 `trace_id`，Long Task 的 `events` 只保留脚本 URL 与耗时 |
+| `origin_data` | [a] `span_name`、`start_time`、`elapsed_time`<br />[b] `attributes` 只含 `span_type`、该类型的展示字段和实际存在的关联 ID<br />[c] `status` 恒为对象，默认只含 `code`，Custom 另含 `message`<br />[d] `links` 只保留首个 `trace_id`，Long Task 的 `events` 只保留脚本 URL 与耗时 |
 | `sections` | [a] View 保留有值的 `key_info`（停留时长、加载类型与耗时）、`web_vitals`（值、评级配置、Hover）和 `loading_timing`（不含顶层 `phases`，用 `groups`）<br />[b] Error 只保留 `key_info.error_type`<br />[c] 其余类型不返回 `sections` |
 
-timeline 接口按 `Accept-Encoding` 协商 Gzip，压缩响应带 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`。
+| 记录 | `origin_data.attributes` 保留的关联 ID |
+| --- | --- |
+| View 和成员 | `session.id`、`view.id` |
+| 成员 | `action.id`、`action.ids` 可同时保留，挂载时只有缺少 `action.ids` 才回退到单值，空数组表示无关联 |
+| Error | 额外保留 `blank_screen.id` |
+| WebSocket | 额外保留 `websocket.connection.id` |
 
-后台读取 UQ 时同样按用途指定返回字段：Session、View、Vital 保持完整读取，供 View Builder 组装加载时序和 Web Vitals；其余成员只取组装、挂载、摘要和投影所需字段，字段清单与各类型的投影规则一起维护。投影只保留协议内字段，不返回已停报的 `view.started_at`。
+Timeline 接口按 `Accept-Encoding` 协商 Gzip，压缩响应带 `Content-Encoding: gzip` 与 `Vary: Accept-Encoding`。
+
+`SpanQuery.query_timeline` 按生命周期、事件和普通成员分三组向 UQ 指定字段。生命周期组读取 View 加载时序和 Web Vitals 所需字段。事件组读取白屏 ID 和 `events`，普通成员组读取 WebSocket 连接 ID。
 
 生命周期起止时间（规范化前）：
 
@@ -807,13 +814,13 @@ Session / View 时间线摘要：
 
 ```text
 SpanLevelHandler.timeline(session_id | view_id)
-  └─ SpanQuery.query_list(limit=10000)
+  └─ SpanQuery.query_timeline(...)
        ├─ timeline_builder.build(spans) → tree、records、Session 起止时间
        ├─ _view_time_range(spans) → View 起止时间（仅 View 入口）
        └─ timeline_builder.summary(spans, start_time, end_time) → start_time、end_time、duration、status
 ```
 
-两种入口直接使用本次查询的原始 Span 计算摘要，保留单次查询及现有条数上限，不补查边界。摘要不使用组装后的 `records`，避免遗漏未进入节点的 Span。
+两种入口直接使用本次查询的原始 Span 计算摘要，共用合并后的前 10,000 条记录，不补查边界。摘要不使用组装后的 `records`，避免遗漏未进入节点的 Span。
 
 | 顶层字段 | 契约 |
 | --- | --- |
@@ -1863,6 +1870,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 | `2026-12-22 16:00` | [a] [#14012](https://github.com/TencentBlueKing/bk-monitor/pull/14012) 为 View 和 Session 注册 `end_time`，统一详情头部和原始数据的生命周期取值，列表沿用派生字段的展示规则<br />[b] Web 配置下 1,038 项测试通过<br />[c] 启用预计算查询前需将 [Flink 作业](https://github.com/TencentBlueKing/bkmonitor-datalink/pull/1640) 的 `min_start_time`、`max_end_time` 与 SaaS 的 `start_time`、`end_time` 对齐 |
 | `2026-12-16 17:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`e6875ac3b3`）补充 Fetch 加载静态资源的时间轴折叠规则<br />[b] 文档中的 21 种后缀已与 RUM 分析协议核对，前端尚未实现该例外 |
 | `2026-12-16 16:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`2b2977dcc1`）通过后端 `view_config` 配置 WebSocket 事件列表的七列布局和筛选分组，移除名称列重复的类型标签<br />[b] RUM 后端与语义字段测试 1,022 项通过，Ruff 和 PreCI 通过<br />[c] 尚未验证线上样本和页面展示 |
+| `2026-12-16 15:00` | [#13907](https://github.com/TencentBlueKing/bk-monitor/pull/13907) 已批准并合入 `master`（[626b87d](https://github.com/TencentBlueKing/bk-monitor/commit/626b87db762c9bcb9e963d4cc3ed010321f57634)），时间线补齐关联 ID。1,053 项回归通过，4 组新旧 Action ID 对照用例的节点挂载与基线一致 |
 | `2026-12-15 11:00` | [a] 复查 [#13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) 的 `9fbf57f`，未发现阻塞问题，发布 COMMENT<br />[b] 时间线投影恢复关联 ID：View 带 `view.id`、Action 带 `action.id`、Resource / Error / Long Task 带 `action.ids`，供前端详情抽屉的关联查询使用<br />[c] 字段由 `_RECORD_FILTERS` 派生进对应查询组，已在 `SpanSpec` 注册，不影响 #13708 对大字段的瘦身 |
 | `2026-12-10 17:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `9b9fe30`，两处 P1 均已修复，3 条线程已 resolve<br />[b] 彻底移除响应中的 `view.started_at` 回填与布尔 `error`，View 排序改用 `origin_data.start_time`<br />[c] `query_timeline` 按生命周期 / 事件 / 成员三组下推字段，各组 `limit=10000` 合并后截断前 10000，等价于原全局查询，测试已覆盖<br />[d] 前端改读 `start_time` 为后续项（后端先发 bkop）；本地依赖缺失未跑测试 |
 | `2026-12-10 16:00` | [a] 复查 [#13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) 的 `afbc0bb`：Gzip 抽成公共 `NegotiatedGZipMiddleware`，删除 `resource.url` 与 `view.started_at` 语义定义，`query_timeline` 通过 `values()` 指定返回字段<br />[b] 仍有两处 P1：响应回填微秒值的 `view.started_at` 并保留 `error`；单组字段清单让 `timing.*` 和完整 `events` 随所有成员返回，应按 Span 类型拆分查询<br />[c] ai-docs 的 MR `!139` 将 `outcome.type`、`view.started_at`、`view.version` 标为废弃，与 bk-rum 停报清单一致 |
@@ -1947,6 +1955,7 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 | 🔄 | `feat/rum-linked-trace-search/#1010158081141658159` | RUM Span 全文检索与关联 Trace ID 常用筛选 | [TencentBlueKing/bk-monitor #14128](https://github.com/TencentBlueKing/bk-monitor/pull/14128) |
 | 🔄 | `feat/rum-detail-end-time/#1010158081141505424` | 统一 RUM View 和 Session 详情中的结束时间标签 | [TencentBlueKing/bk-monitor #14012](https://github.com/TencentBlueKing/bk-monitor/pull/14012) |
 | 🔄 | `feat/rum-websocket-events/#1010158081141289721` | RUM WebSocket 事件列表展示连接阶段和连接 ID | [TencentBlueKing/bk-monitor #13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910) |
+| ✅ | `feat/rum-timeline-keep-id-fields/#1010158081141286084` | 时间线补齐会话、页面、历史操作、白屏和 WebSocket 连接 ID | [TencentBlueKing/bk-monitor #13907](https://github.com/TencentBlueKing/bk-monitor/pull/13907) |
 | ✅ | `feat/rum-timeline-keep-action-and-view-ids/#1010158081141227930` | 时间线投影恢复 View、Action 关联 ID 字段 | [TencentBlueKing/bk-monitor #13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) |
 | ✅ | `feat/rum-timeline-on-demand/#1010158081140993499` | 时间线记录按类型裁剪并支持 Gzip，降低响应大小 | [TencentBlueKing/bk-monitor #13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) |
 | 🔄 | `feat/rum-detail-basic-info/#1010158081141082961` | RUM 详情接口适配新版基础信息展示 | [TencentBlueKing/bk-monitor #13772](https://github.com/TencentBlueKing/bk-monitor/pull/13772) |
