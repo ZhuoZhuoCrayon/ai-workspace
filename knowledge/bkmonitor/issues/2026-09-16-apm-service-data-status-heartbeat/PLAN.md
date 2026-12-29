@@ -4,7 +4,7 @@ tags: [apm, data-status, discover, heartbeat, topo-node, log, profiling]
 issue: knowledge/bkmonitor/issues/2026-09-16-apm-service-data-status-heartbeat/README.md
 description: 后台维护服务数据心跳与关联日志状态快照，SaaS 只读映射服务状态
 created: 2026-09-16
-updated: 2026-12-11
+updated: 2026-12-24
 ---
 
 # APM 服务数据状态下沉到后台服务发现 —— 实施方案
@@ -256,9 +256,20 @@ TopoNode.objects.using(database).bulk_update(nodes, fields=["heartbeat", "source
 # TopoHandler.discover()，位于 discover finished 日志之前
 rule_instances = ApmTopoDiscoverRule.get_application_rule(self.bk_biz_id, self.app_name, _type="all")
 keep_columns = self.get_span_keep_columns(rule_instances)
+success = True
 for trace_ids in self.list_trace_ids(page_stats, end_time, round_deadline):
-    all_spans = self.list_span_by_trace_ids(trace_ids, stats=fetch_stats, end_time=end_time, keep_columns=keep_columns, round_deadline=round_deadline)
-    self._discover_spans(all_spans, topo_params_template)
+    batches = self.iter_span_batches(
+        trace_ids, stats=fetch_stats, end_time=end_time, keep_columns=keep_columns, round_deadline=round_deadline
+    )
+    try:
+        for spans in batches:
+            success = self._discover_spans(spans, topo_params_template) and success
+            del spans
+    finally:
+        batches.close()
+    if fetch_stats.budget_exhausted:
+        break
+# 常规轮结束时逐个刷新缓存，记录 cache_flush_success
 
 # 兜底轮
 end_time = query_started_at
@@ -274,8 +285,11 @@ heartbeat_written = TopoNode.touch_heartbeat(
     last_data_at_mapping={get_service_name(s): s[OtlpKey.END_TIME] // 1_000_000 for s in last_spans},
     checked_at=int(time.time()),
 )
-if discovered and heartbeat_written:
+checkpoint_ready = discovered and heartbeat_written and cache_flush_success
+if checkpoint_ready:
     save_successful_query_end(end_time)
+budget_exhausted = page_stats.budget_exhausted or fetch_stats.budget_exhausted
+return success and fetch_stats.failed_batches == 0 and not budget_exhausted and checkpoint_ready
 ```
 
 - *[1] 与 `apm_web.llm.query.LLMQuery.query_group_list` 同一机制，后者额外调用 `.values(group_field)` 只取分组值，这里返回整条 Span。*
@@ -607,10 +621,31 @@ uv run pytest apm/tests packages/apm_web/tests
 | 性能 | 记录 `service_list` 与 `data_status` 的端到端耗时与下游调用数，状态计算不再调用 UnifyQuery、ES 聚合和性能分析明细接口，关联日志冷缓存也不调用日志平台，拓扑读取仍可能产生远程调用 |
 | 后台开销 | 记录四个发现器的单轮耗时与查询数，确认新增查询不突破现有 `10 min` 调度窗口 |
 
+### d. 有序流式发现与验收
+
+[PR #13997](https://github.com/TencentBlueKing/bk-monitor/pull/13997) 最终推荐[有序流式发现](https://github.com/TencentBlueKing/bk-monitor/pull/13997#pullrequestreview-6459701487)，发现逻辑限定在 `apm/core/discover/`，实际 PR 同时清理了 `apm/constants.py` 的旧字段声明。
+
+逐页去重，查询端在截断前按 Trace ID、开始时间、耗时倒序、Span ID 全局排序。混合满页交付末尾 Trace 之前的完整结果，仅重查末尾和未返回的 ID。单条独占满页时复用上限内前缀。
+
+未确认全局排序或发现乱序时保留拆批保护。沿用分片配额、整轮预算、失败降级和兜底检查点。
+
+节点移除二次分批和线程池，元数据未变时只刷新心跳。实例和端点按业务键去重，根端点单次遍历选入口。只请求必要字段与生效规则引用的字段，不新增全局控制参数。
+
+查询端保持四字段排序。节点发现器投影 `end_time`，仅对当前批次的节点输入按结束时间降序、Span ID 升序排序，其他发现器仍使用原列表。验证新建和存量节点在同批交换 Trace ID 后分类保持一致，跨批时未分类记录不能覆盖已识别分类。不同的已识别分类仍按既有批次顺序覆盖。
+
+专属表、共享表和 ES 回退分别验证截断前全局排序、[同起点入口](https://github.com/TencentBlueKing/bk-monitor/pull/13997#discussion_r5015174917)、规则字段、普通 Trace 覆盖、重 Trace 上限和心跳。
+
+按相同资源、并发与输入逐窗对照合入前 master，核对交付数量、读取行数、预算耗尽率和并发进程峰值。有效吞吐不计重复回查。总吞吐提升、单位吞吐内存减半与峰值 RSS 减半分别验收。
+
 ## 0x07 实施进展
 
 | 时间                 | 结论性进展                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
 | ------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `2026-12-24 14:00` | [a] [PR #13997](https://github.com/TencentBlueKing/bk-monitor/pull/13997) [已批准](https://github.com/TencentBlueKing/bk-monitor/pull/13997#pullrequestreview-6492324241)，全部评审讨论已解决，待合入<br />[b] [`2c8baabc9d`](https://github.com/TencentBlueKing/bk-monitor/commit/2c8baabc9d23e04e67bfca2e372a71f35d410709) 修复了同批节点分类回归，规则匹配保留首条命中语义<br />[c] 合成密集负载连续三轮相对 `e181361364` 吞吐提升 56.1%，峰值 RSS 从 346.1 升至 353.8 MiB，未达峰值不涨目标 |
+| `2026-12-23 18:00` | [a] [PR #13997 复查意见](https://github.com/TencentBlueKing/bk-monitor/pull/13997#pullrequestreview-6477288054)已发布<br />[b] 建议合入前修复[节点分类回归](https://github.com/TencentBlueKing/bk-monitor/pull/13997#discussion_r5031016868)<br />[c] 合成混合、密集负载下，PR 吞吐分别低于建议原型 16.6%、18.1%<br />[d] 单独优化[规则匹配](https://github.com/TencentBlueKing/bk-monitor/pull/13997#discussion_r5031016883)分别提速 14.8%、16.7%，可后续跟进<br />[e] 叠加节点排序后密集场景峰值 RSS 增加 15.7 MiB，需复测 |
+| `2026-12-23 17:00` | [a] [PR #13997](https://github.com/TencentBlueKing/bk-monitor/pull/13997) 复查 `8e10a75f58`<br />[b] [截断入口排序](https://github.com/TencentBlueKing/bk-monitor/pull/13997#discussion_r5015174917)已修复<br />[c] 合成双 Trace 用例仅交换 ID 即出现 HTTP 服务误归 other，需分离节点聚合顺序与回查顺序<br />[d] 相对 `e181361364`，合成混合场景吞吐提升 112.1%，单位吞吐内存下降 59.2%<br />[e] 密集场景峰值 RSS 上涨 5.1 MiB，仍未通过峰值验收 |
+| `2026-12-22 20:00` | [a] [PR #13997 最终评审](https://github.com/TencentBlueKing/bk-monitor/pull/13997#pullrequestreview-6459701487)推荐有序流式发现，原型净减 190 行<br />[b] 三轮本地合成测试相对 master，混合场景吞吐提升 150.8%，单位吞吐内存下降 65.3%，峰值 RSS 下降 13.0%<br />[c] 密集场景吞吐提升 68.6%，单位吞吐内存下降 39.6%，峰值 RSS 上升 1.9%<br />[d] 峰值减半未达成，真实查询端排序和并发峰值待验证 |
+| `2026-12-18 20:00` | [a] [PR #13956](https://github.com/TencentBlueKing/bk-monitor/pull/13956) 已批准并合入 [`63e6361d36`](https://github.com/TencentBlueKing/bk-monitor/commit/63e6361d364a02a79910e0e9f8905a2f7da7c3fa)<br />[b] 共享表探活保留相关子查询，本地 MySQL 合成数据验证命中业务和应用名联合索引<br />[c] 派发、检查点及超量淘汰相关测试 `44` 项通过<br />[d] 部分查询结果和时钟回拨的构造用例可触发跳过派发，尚无生产漏采证据，均未阻塞合入 |
 | `2026-12-11 22:30` | [a] 复查 [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642) 的 `ae0cf68ce7`，上轮 3 个 P1 与标题问题均已修复，3 条线程已 resolve，未发现新的阻塞问题，已 Approve 并 squash 合入 `b0b6f5ed7e`<br />[b] Stage 2 回查窗口由完整保留期调整为 `min(retention, 1 d)` 回看，右边界取 `max(t0, now) + 300 s`，Stage 1 枚举与兜底检查点仍固定为 `t0`<br />[c] 熔断隔离仅直接跳过单 ID 批次或前缀已占满 `10,000` 条的 Trace，其余占比 `>= 20%` 的嫌疑 ID 拆单复验，正常 ID 优先重查<br />[d] 本地 `test_discovery_span_query.py` `51` 项通过，`regression` 检查通过，超过 `1` 天的长生命周期 Trace 早期 Span 不再回查 |
 | `2026-12-11 10:00` | [a] 常规 Trace 发现切换 UnifyQuery [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642)（`e07d459623`）完成复审并提交 `CHANGES_REQUESTED`，上轮 `7` 条行内意见已全部落地并 resolve，本轮识别 `3` 个 P1 及 `1` 项标题建议，暂不建议合入<br />[b] 实现收敛为 `UnifyQuerySet.is_scroll()` 自管缓存 + 独立 `QueryHelper.query_scroll_log` / `UnifyQuery.query_scroll_log` 直通协议、零路由空响应收敛、`9` 核心字段投影、`SpanFetchStats` 隔离及单应用非阻塞续租锁<br />[c] 核对 `unify-query` 源码确认 `/query/ts/raw_with_scroll` 的 `scroll`（默认 `3m`）参与 Redis `SessionKey` 哈希且无 ES `ClearScroll` 回收，单侧缩短 `scroll` 不可行，转为跨仓残余风险<br />[d] 本轮 P1 集中在 Stage 2 回查右边界硬截断跨窗口在途 Trace 误判入口接口、`_isolate_tripped_batch` 按 `>= 20%` 直接丢弃 `2,000～9,999` 条可恢复 Trace，以及 Stage 2 直接使用完整 `retention` 导致高保留期应用（如 `365` 天）触发 `180+` 含冷节点日索引扇出与 ES 分片超限<br />[e] Python 3.11.12、SQLite 内存表与 LocMemCache 隔离环境下，共享查询层与 APM Trace 发现 `288` 项回归、RUM 查询 `68` 项回归、Ruff 及 diff 检查通过；未独立验证真实 MySQL、Redis、UnifyQuery 与生产负载 |
 | `2026-12-10 12:00` | [a] 常规 Trace 发现切换 UnifyQuery [PR #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642)（`d1fcdab4c4`）完成复审，识别 3 个 P1、2 个 P2 问题，建议修复后再合入<br />[b] 枚举阶段在 `5 × 2 min` 时间片上改走 `/query/ts/raw_with_scroll`（`_doc` 排序 + 内存去重，无 ES `trace_id` 折叠），回查阶段按保留期分页拉取（每页 `2,000` 条、单批上限 `10,000` 条），结合字段投影、空对象根字典补齐、单批熔断拆批与 `(trace_id, span_id)` 复合键隔离<br />[c] P1 风险集中在回查右边界硬截断跨窗口在途 Trace 误判入口接口、`/query/ts/raw_with_scroll` 缺少短 `scroll` 窗口透传与 ES `ClearScroll` 回收，以及 `UnifyQuerySet.is_scroll()` 未隔离 `_result_cache` 与 `clear_cache` 状态，P2 为基础字段过度投影及运行期计数类属性残留<br />[d] Python 3.11.12、SQLite 内存表隔离环境下，共享查询层与 APM 发现 `307` 项相关回归、Ruff 及 diff 检查通过，黑名单业务回切 ES 时每片仅采样首屏 `1,000` 条 Span，未独立验证真实 UnifyQuery / Redis scroll 会话与生产负载 |
@@ -664,3 +699,5 @@ uv run pytest apm/tests packages/apm_web/tests
 | ✅ | `feat/apm_profiling_discover_reused_aggregation_count/#1010158081139817700` | Profiling 服务发现复用聚合计数 | [TencentBlueKing/bk-monitor #13160](https://github.com/TencentBlueKing/bk-monitor/pull/13160) |
 | ✅ | `feat/apm_trace_discover_migrate_unify_query/#1010158081140403050` | APM 常规 Trace 服务发现迁移至统一查询 | [TencentBlueKing/bk-monitor #13642](https://github.com/TencentBlueKing/bk-monitor/pull/13642) |
 | ✅ | `feat/apm-topo-trace-id-scan/#1010158081140941639` | 常规拓扑发现按时间片扫描 TraceID | [TencentBlueKing/bk-monitor #13682](https://github.com/TencentBlueKing/bk-monitor/pull/13682) |
+| ✅ | `feat/apm-trace-discover-shared-rt-probe-dispatch/#1010158081141289112` | APM Trace 服务发现按共享结果表过滤静默应用 | [TencentBlueKing/bk-monitor #13956](https://github.com/TencentBlueKing/bk-monitor/pull/13956) |
+| ✅ | `feat/apm-trace-discover-remove-heavy-trace-isolation/#1010158081141447606` | 节点分类与规则匹配复查通过，密集场景峰值仍高于原 master | [TencentBlueKing/bk-monitor #13997](https://github.com/TencentBlueKing/bk-monitor/pull/13997) |
