@@ -196,10 +196,9 @@ test("格式、会话 ID、输出上限和失败终态都拒绝", () => {
       }),
     /失败/,
   );
-  assert.throws(
-    () => push(new AgentProtocol("codex"), { type: "turn.failed" }),
-    /失败/,
-  );
+  const failed = new AgentProtocol("codex");
+  assert.deepEqual(push(failed, { type: "turn.failed" }), []);
+  assert.throws(() => failed.checkFailure(), /失败/);
 });
 
 test("过程旁白只进入折叠区，正文从最终结论开始", () => {

@@ -8,7 +8,7 @@ import { BridgeError } from "../types.js";
 
 // 只组装协议需要的字段；工具参数与结果按块消费，不在桥接层累积。
 const FIELDS =
-  /^(?:|type|thread_id|session_id|subtype|call_id|is_error|timestamp_ms|model_call_id|text|result|item\.(?:type|id|text)|message\.content\.\d+\.(?:type|text))$/;
+  /^(?:|type|thread_id|session_id|subtype|call_id|is_error|timestamp_ms|model_call_id|text|result|message|error\.message|item\.(?:type|id|text)|message\.content\.\d+\.(?:type|text))$/;
 
 function guard(selected: boolean): Transform {
   let depth = 0;
@@ -17,6 +17,7 @@ function guard(selected: boolean): Transform {
   let inKey = false;
   let tokens = 0;
   let scalar = "";
+  let messageKey = false;
   let scalarType: "string" | "number" | undefined;
   return new Transform({
     objectMode: true,
@@ -34,6 +35,17 @@ function guard(selected: boolean): Transform {
       if (token.name === "startKey") {
         keySize = 0;
         inKey = true;
+      }
+      // 错误状态和重连次数都在前缀里，丢弃代理返回的长 HTML。Cursor 正文用的是 text。
+      if (token.name === "keyValue") messageKey = token.value === "message";
+      if (
+        selected &&
+        messageKey &&
+        scalarType === "string" &&
+        token.name === "stringChunk"
+      ) {
+        scalar += token.value.slice(0, 512 - scalar.length);
+        return callback();
       }
       if (token.name === "stringChunk" || token.name === "numberChunk") {
         if (selected) size += token.value.length;

@@ -264,3 +264,119 @@ console.log(JSON.stringify({type:'result',subtype:'success',session_id:'cursor-1
     temp.cleanup();
   }
 });
+
+test("Codex 工具执行后重连，原进程继续到成功且不泄露错误原文", async (t) => {
+  const temp = temporary();
+  t.after(temp.cleanup);
+  const command = executable(
+    temp.directory,
+    `
+    import fs from "node:fs";
+    fs.appendFileSync("runs","x");
+    console.log('{"type":"thread.started","thread_id":"thread-1"}');
+    console.log('{"type":"item.started","item":{"type":"command_execution"}}');
+    console.log('{"type":"error","message":"Reconnecting... 2/5 (unexpected status 403 Forbidden: secret)"}');
+    console.log('{"type":"item.completed","item":{"type":"agent_message","text":"已恢复"}}');
+    console.log('{"type":"turn.completed"}');`,
+  );
+  const events = await drain(
+    new CliAgent("codex", { command, writable: false }, temp.directory),
+  );
+  assert.equal(readFileSync(join(temp.directory, "runs"), "utf8"), "x");
+  assert.match(JSON.stringify(events), /2\/5/);
+  assert.doesNotMatch(JSON.stringify(events), /secret/);
+  assert.deepEqual(events.slice(-2), [
+    { type: "text", content: "已恢复" },
+    { type: "completed" },
+  ]);
+});
+
+test("Codex 仅在没有产出时对瞬时失败限次重试，保留原始会话", async (t) => {
+  const temp = temporary();
+  t.after(temp.cleanup);
+  const command = executable(
+    temp.directory,
+    `
+    import fs from "node:fs";
+    fs.appendFileSync("runs",process.argv.slice(-3).join(" ")+"\\n");
+    console.log('{"type":"thread.started","thread_id":"thread-1"}');
+    if(fs.readFileSync("runs","utf8").trim().split("\\n").length===1){
+      console.log('{"type":"error","message":"unexpected status 503 Service Unavailable"}');
+      console.log('{"type":"turn.failed"}');
+      process.exitCode=1;
+    } else {
+      console.log('{"type":"item.completed","item":{"type":"agent_message","text":"成功"}}');
+      console.log('{"type":"turn.completed"}');
+    }`,
+  );
+  const events = await drain(
+    new CliAgent("codex", { command, writable: false }, temp.directory),
+    undefined,
+    "thread-1",
+  );
+  assert.equal(
+    readFileSync(join(temp.directory, "runs"), "utf8"),
+    "resume thread-1 -\n".repeat(2),
+  );
+  assert.equal(events.at(-1)?.type, "completed");
+});
+
+test("Codex 不重放已执行的工具或权限错误，瞬时失败最多重试一次", async (t) => {
+  const temp = temporary();
+  t.after(temp.cleanup);
+  for (const [started, status, count] of [
+    [true, 503, 1],
+    [false, 403, 1],
+    [false, 503, 2],
+  ] as const) {
+    const file = join(temp.directory, `runs-${started}-${status}`);
+    const command = executable(
+      temp.directory,
+      `
+      import fs from "node:fs";
+      fs.appendFileSync(${JSON.stringify(file)},"x");
+      console.log('{"type":"thread.started","thread_id":"thread-1"}');
+      if(${started}) console.log('{"type":"item.started","item":{"type":"mcp_tool_call"}}');
+      console.log('{"type":"turn.failed","error":{"message":"unexpected status ${status} secret"}}');
+      process.exitCode=1;`,
+    );
+    await assert.rejects(
+      drain(
+        new CliAgent("codex", { command, writable: false }, temp.directory),
+      ),
+      (e: Error) =>
+        e.message.includes(String(status)) && !e.message.includes("secret"),
+    );
+    assert.equal(readFileSync(file, "utf8"), "x".repeat(count));
+  }
+});
+
+test("Codex 退避期间取消任务不会再启动进程", async (t) => {
+  const temp = temporary();
+  t.after(temp.cleanup);
+  const command = executable(
+    temp.directory,
+    `
+    import fs from "node:fs";
+    fs.appendFileSync("runs","x");
+    console.log('{"type":"turn.failed","error":{"message":"ECONNRESET"}}');
+    process.exitCode=1;`,
+  );
+  const agent = new CliAgent(
+    "codex",
+    { command, writable: false },
+    temp.directory,
+  );
+  const controller = new AbortController();
+  const run = agent.run({
+    prompt: "test",
+    instructions: "",
+    signal: controller.signal,
+  });
+  const step = await run.next();
+  assert.equal(step.value?.type, "progress");
+  const pending = run.next();
+  controller.abort();
+  await assert.rejects(pending, { name: "AbortError" });
+  assert.equal(readFileSync(join(temp.directory, "runs"), "utf8"), "x");
+});

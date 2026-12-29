@@ -106,3 +106,18 @@ test("无效与未闭合 JSON、无类型事件、超长正文仍明确失败", 
     /回复超过长度上限/,
   );
 });
+
+test("重连错误只需有界前缀，超大代理响应不打断重试", async () => {
+  const [line] = await project(
+    JSON.stringify({
+      type: "error",
+      message:
+        "Reconnecting... 3/5 (unexpected status 403 Forbidden) " +
+        "x".repeat(500_000),
+    }),
+  );
+  assert(line && line.length < 1024);
+  assert.deepEqual(new AgentProtocol("codex").parse(line), [
+    { type: "progress", content: "Codex 正在重连（3/5）…", active: true },
+  ]);
+});

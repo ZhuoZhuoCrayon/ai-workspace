@@ -65,9 +65,41 @@ function record(value: unknown): Record<string, unknown> {
     : {};
 }
 
+// 只保留可公开的错误类别。原始消息可能包含 HTML、请求地址和鉴权信息。
+export class CodexFailure extends BridgeError {
+  readonly retryable: boolean;
+
+  constructor(message: string, started: boolean) {
+    const status = /\b(?:status(?: code)?|HTTP)[: ]+(\d{3})\b/i.exec(
+      message,
+    )?.[1];
+    const network =
+      /\b(?:ECONNRESET|ETIMEDOUT|EAI_AGAIN|connection reset|stream disconnected|connection timed out)\b/i.test(
+        message,
+      );
+    const transient = status
+      ? ["408", "500", "502", "503", "504"].includes(status)
+      : network;
+    const reason = status
+      ? "HTTP " + status
+      : network
+        ? "连接中断"
+        : "执行异常";
+    super(
+      "Codex 任务失败（" +
+        reason +
+        "）。" +
+        (started ? "任务已开始执行，请先核对已完成的操作。" : ""),
+    );
+    this.retryable = transient && !started;
+  }
+}
+
 export class AgentProtocol {
   completed = false;
   sessionId: string | undefined;
+  private started = false;
+  private failureMessage: string | undefined;
   private text = "";
   private pendingMessage = "";
   private readonly reasoning = new Map<string, string>();
@@ -79,6 +111,12 @@ export class AgentProtocol {
     private readonly name: AgentName,
     private readonly maxTextLength = 100_000,
   ) {}
+
+  // 等 CLI 刷完 Rollout 并退出再报告失败，避免提前终止进程。
+  checkFailure(): void {
+    if (this.failureMessage !== undefined)
+      throw new CodexFailure(this.failureMessage, this.started);
+  }
 
   parse(line: string): AgentEvent[] {
     let value: unknown;
@@ -109,8 +147,34 @@ export class AgentProtocol {
       result.push({ type: "session", id });
     }
     if (
-      event.type === "turn.failed" ||
-      event.type === "error" ||
+      this.name === "codex" &&
+      (event.type.startsWith("item.") || event.type === "turn.completed")
+    )
+      this.started = true;
+    const failed = event.type === "error" || event.type === "turn.failed";
+    if (this.name === "codex" && failed) {
+      const message = record(event.error).message ?? event.message;
+      const retry =
+        typeof message === "string" &&
+        /^Reconnecting\.{3}\s+(\d{1,3}\/\d{1,3})\b/i.exec(message);
+      if (event.type === "error" && retry) {
+        return [
+          {
+            type: "progress",
+            content: "Codex 正在重连（" + retry[1] + "）…",
+            active: true,
+          },
+        ];
+      }
+      // 同一错误可能先发 error，再发不带详情的 turn.failed。
+      if (typeof message === "string" && message.trim())
+        this.failureMessage = message;
+      this.failureMessage ??= "";
+      return [];
+    }
+    if (this.failureMessage !== undefined) return [];
+    if (
+      failed ||
       (event.type === "result" &&
         (event.is_error === true || event.subtype !== "success"))
     ) {

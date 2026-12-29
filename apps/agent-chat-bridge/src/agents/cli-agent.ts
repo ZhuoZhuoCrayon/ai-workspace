@@ -9,7 +9,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { BridgeError } from "../types.js";
 import type { Agent, AgentEvent, AgentName, AgentRequest } from "../types.js";
 import type { AgentConfig } from "../config.js";
-import { AgentProtocol, buildArguments } from "./protocol.js";
+import { AgentProtocol, buildArguments, CodexFailure } from "./protocol.js";
 import { readAgentEvents } from "./event-stream.js";
 
 export class CliAgent implements Agent {
@@ -47,10 +47,21 @@ export class CliAgent implements Agent {
         .join("\n\n");
       // JSON 字符串的常见转义也是 TOML 基本字符串转义；DEL 必须显式转义。
       const encoded = JSON.stringify(text).replace(/\u007f/g, "\\u007f");
-      yield* this.execute(request, options, env, [
-        "-c",
-        "developer_instructions=" + encoded,
-      ]);
+      const args = ["-c", "developer_instructions=" + encoded];
+      try {
+        yield* this.execute(request, options, env, args);
+      } catch (error) {
+        if (!(error instanceof CodexFailure && error.retryable)) throw error;
+        request.signal.throwIfAborted();
+        // 只重试一次。原会话和附件不变，不能重放已开始执行的工具。
+        yield {
+          type: "progress",
+          content: "Codex 暂时无法连接，1 秒后重试一次。",
+          active: true,
+        };
+        await delay(1000, undefined, { signal: request.signal });
+        yield* this.execute(request, options, env, args);
+      }
       return;
     }
 
@@ -225,6 +236,7 @@ export class CliAgent implements Agent {
         throw new BridgeError(
           `${this.name} 无法启动，请安装对应 CLI，并检查 command 和可执行文件权限。`,
         );
+      parser.checkFailure();
       if (exit.code !== 0)
         throw new BridgeError(
           `${this.name} 退出异常。请先在本机运行 ${this.name === "codex" ? "codex login" : "cursor-agent login"}，并检查模型与权限配置。`,
