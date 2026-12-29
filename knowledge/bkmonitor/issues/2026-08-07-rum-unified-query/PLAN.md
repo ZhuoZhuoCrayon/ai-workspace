@@ -4,7 +4,7 @@ tags: [rum, apm, query, span, view, session, factory, unify-query, semconv]
 issue: ./README.md
 description: 通过统一 Target、查询基类、Level 工厂和语义字段目录收敛 RUM 与 APM 查询
 created: 2026-08-07
-updated: 2026-12-16
+updated: 2026-12-25
 ---
 
 # RUM 分层统一查询 —— 实施方案
@@ -663,7 +663,9 @@ assert SpanSpec.from_field("events.name").get_full_field_name() == "events.name"
 
 ### h. Span Builder
 
-建议收敛成 **Handler 准备数据，Builder 组装协议**。
+Handler 准备数据，Builder 组装协议。View 和 Session 在各自的生命周期字段中注册 `start_time` 和 `end_time`。详情头部通过当前视角的 `view_config` 读取时间标签，无需预先加载 Span 视角。当前从原始 Span 聚合时，列表用 `MAX(end_time)` 回填结束时间，允许选列展示，不支持过滤和聚合分析。
+
+Builder 决定详情的 `end_time`，同一视角下的 `overview.items` 和 `origin_data` 取值一致。View 优先取结束快照，缺失时取最近观测时间。Session 只取结束事件的时间，缺失时保留空值，避免汇总的最后活动时间被误认为会话结束时间。
 
 ```text
 BaseRumLevelHandler.record_detail(record_id)
@@ -848,6 +850,10 @@ Session 和 View 共用同一套规范化规则。结束时间取值与状态判
 ## 0x04 核心协议
 
 ### a. view_config
+
+Span「全部」视角的默认常用筛选通过 `resident_fields` 下发「关联 Trace ID」（`links.trace_id`）。该字段支持直接输入，不作为聚合维度。原始 `trace_id` 仍可通过添加条件选择。
+
+在 Span 视角，全文条件中的每个完整 32 位十六进制 Trace ID 和语句模式中单独输入的 Trace ID 都精确匹配 `trace_id` 或 `links.trace_id`，沿用所选时间范围。显式指定字段时按原语句查询。Session 和 View 沿用各自的检索规则。
 
 ```json
 {
@@ -1853,6 +1859,8 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 时间 | 结论性进展 |
 | --- | --- |
+| `2026-12-25 18:00` | [a] [#14128](https://github.com/TencentBlueKing/bk-monitor/pull/14128)（`de30f4ffe0`）复用 `QueryStringBuilder.extract_trace_id()` 识别后端 Trace ID，支持反查 RUM Span<br />[b] 列表、总数、趋势与复制语句的查询条件一致<br />[c] RUM、语义字段与通用查询共 1,137 项测试通过，尚未验证实际存储和浏览器交互 |
+| `2026-12-22 16:00` | [a] [#14012](https://github.com/TencentBlueKing/bk-monitor/pull/14012) 为 View 和 Session 注册 `end_time`，统一详情头部和原始数据的生命周期取值，列表沿用派生字段的展示规则<br />[b] Web 配置下 1,038 项测试通过<br />[c] 启用预计算查询前需将 [Flink 作业](https://github.com/TencentBlueKing/bkmonitor-datalink/pull/1640) 的 `min_start_time`、`max_end_time` 与 SaaS 的 `start_time`、`end_time` 对齐 |
 | `2026-12-16 17:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`e6875ac3b3`）补充 Fetch 加载静态资源的时间轴折叠规则<br />[b] 文档中的 21 种后缀已与 RUM 分析协议核对，前端尚未实现该例外 |
 | `2026-12-16 16:00` | [a] [#13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910)（`2b2977dcc1`）通过后端 `view_config` 配置 WebSocket 事件列表的七列布局和筛选分组，移除名称列重复的类型标签<br />[b] RUM 后端与语义字段测试 1,022 项通过，Ruff 和 PreCI 通过<br />[c] 尚未验证线上样本和页面展示 |
 | `2026-12-15 11:00` | [a] 复查 [#13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) 的 `9fbf57f`，未发现阻塞问题，发布 COMMENT<br />[b] 时间线投影恢复关联 ID：View 带 `view.id`、Action 带 `action.id`、Resource / Error / Long Task 带 `action.ids`，供前端详情抽屉的关联查询使用<br />[c] 字段由 `_RECORD_FILTERS` 派生进对应查询组，已在 `SpanSpec` 注册，不影响 #13708 对大字段的瘦身 |
@@ -1936,6 +1944,8 @@ pytest bkmonitor/data_source/tests/test_utils_query.py -q
 
 | 状态 | 分支 | 里程碑 | PR |
 | --- | --- | --- | --- |
+| 🔄 | `feat/rum-linked-trace-search/#1010158081141658159` | RUM Span 全文检索与关联 Trace ID 常用筛选 | [TencentBlueKing/bk-monitor #14128](https://github.com/TencentBlueKing/bk-monitor/pull/14128) |
+| 🔄 | `feat/rum-detail-end-time/#1010158081141505424` | 统一 RUM View 和 Session 详情中的结束时间标签 | [TencentBlueKing/bk-monitor #14012](https://github.com/TencentBlueKing/bk-monitor/pull/14012) |
 | 🔄 | `feat/rum-websocket-events/#1010158081141289721` | RUM WebSocket 事件列表展示连接阶段和连接 ID | [TencentBlueKing/bk-monitor #13910](https://github.com/TencentBlueKing/bk-monitor/pull/13910) |
 | ✅ | `feat/rum-timeline-keep-action-and-view-ids/#1010158081141227930` | 时间线投影恢复 View、Action 关联 ID 字段 | [TencentBlueKing/bk-monitor #13863](https://github.com/TencentBlueKing/bk-monitor/pull/13863) |
 | ✅ | `feat/rum-timeline-on-demand/#1010158081140993499` | 时间线记录按类型裁剪并支持 Gzip，降低响应大小 | [TencentBlueKing/bk-monitor #13708](https://github.com/TencentBlueKing/bk-monitor/pull/13708) |

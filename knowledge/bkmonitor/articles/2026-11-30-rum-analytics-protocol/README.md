@@ -377,15 +377,15 @@ Session                    一次会话
 
 每张卡片统计整个所选时段。
 
-| 展示项                   | 依赖数据           | 计算规则                                                                                                                                                          |
-| --------------------- | -------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| PV                    | `page_views`   | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                                                            |
-| UV（自选时段）              | `view`         | `COUNT(DISTINCT attributes.user.id)`                                                                                                                          |
-| JS 异常会话数              | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                  |
-| API 请求失败数             | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))`                                                                              |
-| 静态资源加载失败数             | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))`                                                                               |
-| API 请求成功率             | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))`                      |
-| 静态资源加载成功率             | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
+| 展示项       | 依赖数据                | 计算规则                                                                                                                                                                    |
+| --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| PV        | `page_views`        | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                                                                      |
+| UV（自选时段）  | `view`              | `COUNT(DISTINCT attributes.user.id)`                                                                                                                                    |
+| JS 异常会话数  | `session_count`     | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                            |
+| API 请求失败数 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))`                                                                                        |
+| 静态资源加载失败数 | `asset_load_count`  | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))`                                                                                         |
+| API 请求成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))`                                |
+| 静态资源加载成功率 | `asset_load_count`  | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 
 #### 2）指标趋势
 
