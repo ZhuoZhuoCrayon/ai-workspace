@@ -17,6 +17,7 @@ __pycache__/
 bkmonitor-files/
 .bkmonitor-files/
 dist/
+/output/
 /outputs/
 /scenarios/troubleshooting/archives/
 /.prune-stamp

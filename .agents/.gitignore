@@ -16,3 +16,6 @@
 !skills/dev-env/**
 !skills/code-style/
 !skills/code-style/**
+
+__pycache__/
+*.pyc
