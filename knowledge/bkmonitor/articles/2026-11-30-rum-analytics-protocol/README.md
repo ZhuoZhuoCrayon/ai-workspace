@@ -114,13 +114,13 @@ Session                    一次会话
 | `exception` | 至少有一条 Error Span，计入首条 Error Span 发生的分钟。 |
 | `success` | 无 Error Span，计入正常结束或超时关闭的分钟。 |
 
-### d. JS 异常
+### d. 异常
 
 #### 1）基础指标
 
 | 指标       | 状态                                                         | 指标类型  | 单位  | 描述   | 计算方式                                       |
 | -------- | ---------------------------------------------------------- | ----- | --- | ---- | ------------------------------------------ |
-| `error_count` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 错误次数 | 每个自然分钟按错误来源统计 Error Span 数，同一 Span 重传只计一次。 |
+| `error_count` | ![Stable](https://img.shields.io/badge/-stable-lightgreen) | Gauge | `1` | 异常数 | 每个自然分钟按错误来源统计 Error Span 数，同一 Span 重传只计一次。 |
 
 #### 2）维度
 
@@ -132,7 +132,7 @@ Session                    一次会话
 
 **[1] `error_source`**
 
-[Web SDK 0.1.6](https://www.npmjs.com/package/@blueking/rum-web/v/0.1.6) 上报以下错误来源。异常分析统计全部 Error Span，可按来源分组。
+[Web SDK 0.1.11](https://www.npmjs.com/package/@blueking/rum-web/v/0.1.11) 上报以下错误来源。异常分析统计全部 Error Span，可按来源分组。
 
 | 值                    | 描述                               |
 | -------------------- | -------------------------------- |
@@ -140,9 +140,9 @@ Session                    一次会话
 | `unhandledrejection` | Promise 错误 |
 | `resource`           | 资源加载错误 |
 | `console`            | 控制台错误（默认关闭采集）                    |
-| `custom`             | 业务主动上报的错误                        |
-| `csp`                | 违反内容安全策略                         |
-| `blank_screen`       | 检测到白屏                            |
+| `custom`             | 自定义错误                        |
+| `csp`                | CSP 违规                         |
+| `blank_screen`       | 白屏                            |
 
 **[2] `error_type`**：取主异常事件（`events[].name = exception`）的 `attributes.exception.type`。
 
@@ -337,9 +337,9 @@ Session                    一次会话
 | `network_connection_type`                     | 网络连接类型   |  ✅   |    ✅     |  ✅   | --                                 |
 | `network_effective_type`                      | 有效网络质量   |  ✅   |    ✅     |  ✅   | --                                 |
 | `user_ext1`<br />`user_ext2`<br />`user_ext3` | 扩展维度     |  ✅   |    ✅     |  ✅   | 配置后可用，自选时段 UV 除外。                  |
-| `url_template`                                | 页面路径     |  ✅   |    ✅     |  ❌   | 不适用于 `session_count`。              |
+| `url_template`                                | 页面路径     |  ✅   |    ✅     |  ✅   | 不适用于 `session_count`。              |
 | `loading_type`                                | 加载类型     |  ✅   |    ✅     |  ✅   | 页面性能（Web Vitals）                   |
-| `target_url_template`                         | 请求路径     |  ✅   |    ✅     |  ❌   | [a] 请求分析<br />[b] 静态资源             |
+| `target_url_template`                         | 请求路径     |  ✅   |    ✅     |  ✅   | [a] 请求分析<br />[b] 静态资源             |
 | `http_method`                                 | HTTP 方法  |  ✅   |    ✅     |  ✅   | 请求分析                               |
 | `resource_type`                               | 资源类型     |  ✅   |    ✅     |  ✅   | [a] 请求分析<br />[b] 静态资源             |
 | `code_type`                                   | 返回码类型    |  ✅   |    ✅     |  ✅   | [a] 请求分析<br />[b] 静态资源             |
@@ -349,39 +349,47 @@ Session                    一次会话
 
 #### 2）维度分析字段
 
-维度分析和详情分布按 `$dim` 分组，查指标时取指标字段，查明细时取来源字段。
+维度分析按 `$dim` 分组，查指标时取指标字段，查明细时取来源字段。
 
-| 指标字段 | 来源字段 | 描述 | 备注 |
-| --- | --- | --- | --- |
-| `service_name` | `resource.service.name` | 服务 | -- |
-| `env_name` | `resource.deployment.environment.name` | 部署环境 | -- |
-| `service_version` | `resource.service.version` | 应用版本 | -- |
-| `user_agent_name` | `resource.user_agent.name` | 浏览器 | -- |
-| `user_agent_version` | `resource.user_agent.version` | 浏览器版本 | -- |
-| `user_agent_os_name` | `resource.user_agent.os.name` | 操作系统 | -- |
-| `device_type` | `resource.device.type` | 设备类型 | -- |
-| `network_connection_type` | `attributes.network.connection.type` | 网络连接类型 | -- |
-| `network_effective_type` | `attributes.network.effective_type` | 有效网络质量 | -- |
-| `loading_type` | `attributes.view.loading_type` | 加载类型 | 页面性能/页面访问分析（Web Vitals） |
-| `url_template` | `attributes.view.url_template` | 来源页面 | [a] 请求分析/请求详情（分布）<br />[b] 异常分析/异常详情（分布）<br />[c] 静态资源/资源详情（分布） |
-| `http_method` | `attributes.http.request.method` | HTTP 方法 | 请求分析/请求详情（未指定方法时） |
-| `resource_type` | `attributes.resource.type` | 资源类型 | [a] 请求分析/请求详情（分布）<br />[b] 静态资源/资源详情（分布） |
-| `code_type` | -- | 返回码类型 | [a] 请求分析/请求详情（全部请求）<br />[b] 静态资源/资源详情（全部加载） |
-| `code` | `attributes.http.response.status_code` | HTTP 状态码 | [a] 请求分析/请求详情（分布）<br />[b] 静态资源/资源详情（分布） |
-| `error_source` | `attributes.error.source` | 错误来源 | 异常分析/异常详情（未指定来源时） |
-| `error_type` | `events[].attributes.exception.type` | 异常类型 | 异常分析/异常详情（分布） |
+| 指标字段                      | 来源字段                                   | 描述       | 备注                                                       |
+| ------------------------- | -------------------------------------- | -------- | -------------------------------------------------------- |
+| `service_name`            | `resource.service.name`                | 服务       | --                                                       |
+| `env_name`                | `resource.deployment.environment.name` | 部署环境     | --                                                       |
+| `service_version`         | `resource.service.version`             | 应用版本     | --                                                       |
+| `user_agent_name`         | `resource.user_agent.name`             | 浏览器      | --                                                       |
+| `user_agent_version`      | `resource.user_agent.version`          | 浏览器版本    | --                                                       |
+| `user_agent_os_name`      | `resource.user_agent.os.name`          | 操作系统     | --                                                       |
+| `device_type`             | `resource.device.type`                 | 设备类型     | --                                                       |
+| `network_connection_type` | `attributes.network.connection.type`   | 网络连接类型   | --                                                       |
+| `network_effective_type`  | `attributes.network.effective_type`    | 有效网络质量   | --                                                       |
+| `loading_type`            | `attributes.view.loading_type`         | 加载类型     | 页面性能/页面访问分析（Web Vitals）                                  |
+| `url_template`            | `attributes.view.url_template`         | 来源页面     | [a] 请求分析/请求详情<br />[b] 异常分析/异常详情<br />[c] 静态资源/资源详情      |
+| `http_method`             | `attributes.http.request.method`       | HTTP 方法  | 请求分析/请求详情（仅在未指定 HTTP 方法时展示）                              |
+| `resource_type`           | `attributes.resource.type`             | 资源类型     | [a] 请求分析/请求详情<br />[b] 静态资源/资源详情                         |
+| `code_type`               | --                                     | 返回码类型    | [a] 请求分析/请求详情<br />[b] 静态资源/资源详情                         |
+| `code`                    | `attributes.http.response.status_code` | HTTP 状态码 | [a] 请求分析/请求详情<br />[b] 静态资源/资源详情                         |
+| `error_source`            | `attributes.error.source`              | 错误来源     | 异常分析/异常详情（未指定来源时）                                        |
+| `error_type`              | `events[].attributes.exception.type`   | 异常类型     | 异常分析/异常详情                                                |
+
+#### 3）统计范围
+
+| 统计项 | 计算方式 |
+| --- | --- |
+| 概览、排行、列表、维度分析 | `${interval:auto}` 取整个所选时段。 |
+| 趋势 | 每个点统计一个时间桶，`${interval:auto}` 取桶宽。 |
+| 当前范围汇总 | 按当前筛选和下钻范围重新计算，包含未展示的行。 |
+| 样本占比 | 当前维度值的有效样本数除以同一范围内的全部有效样本数，包含未上榜的样本。 |
+| 成功率、异常率、失败率 | 分母为零时记为 `--`，分母大于零且无命中时记为 `0%`。 |
 
 ### b. 数据概览
 
 #### 1）概览
 
-每张卡片统计整个所选时段。
-
 | 展示项       | 依赖数据                | 计算规则                                                                                                                                                                    |
 | --------- | ------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PV        | `page_views`        | `sum(sum_over_time(page_views[${interval:auto}]))`                                                                                                                      |
 | UV（自选时段）  | `view`              | `COUNT(DISTINCT attributes.user.id)`                                                                                                                                    |
-| JS 异常会话数  | `session_count`     | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                            |
+| 异常会话数  | `session_count`     | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                            |
 | API 请求失败数 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))`                                                                                        |
 | 静态资源加载失败数 | `asset_load_count`  | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))`                                                                                         |
 | API 请求成功率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))`                                |
@@ -389,7 +397,7 @@ Session                    一次会话
 
 #### 2）指标趋势
 
-每个趋势点统计一个时间桶，`${interval:auto}` 取桶宽。
+自然分钟、小时和日的 UV 仅在统计窗口和分组维度均匹配时取指标值，其余按 `view` 去重。
 
 | 展示项       | 依赖数据                       | 计算规则                                                                                                                                                                    |
 | --------- | -------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -397,8 +405,8 @@ Session                    一次会话
 | UV（自然分钟）  | `minutely_unique_visitors` | `last_over_time(minutely_unique_visitors[1m])`                                                                                                                          |
 | UV（自然小时）  | `hourly_unique_visitors`   | `last_over_time(hourly_unique_visitors[1h])`                                                                                                                            |
 | UV（自然日）   | `daily_unique_visitors`    | `last_over_time(daily_unique_visitors[1d])`                                                                                                                             |
-| UV（其他粒度）  | `view`                     | `COUNT(DISTINCT attributes.user.id)`                                                                                                                                    |
-| JS 异常会话数  | `session_count`            | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                            |
+| UV（其他窗口或分组）  | `view`                     | `COUNT(DISTINCT attributes.user.id)`                                                                                                                                    |
+| 异常会话数  | `session_count`            | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                                                                            |
 | API 请求异常率 | `api_request_count`        | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
 | 静态资源加载失败率 | `asset_load_count`         | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | API 请求成功率 | `api_request_count`        | `sum(sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))`                                |
@@ -406,21 +414,20 @@ Session                    一次会话
 
 #### 3）页面排行
 
-默认按 PV 降序排列。点击页面路径打开「页面访问分析」*[1]*。
+按页面路径分组，默认取 PV 最高的五个页面。
 
 | 列名               | 依赖数据               | 计算规则                                                                                                                                                                 |
 | ---------------- | ------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | PV               | `page_views`       | `sum by (url_template) (sum_over_time(page_views[${interval:auto}]))`                                                                                                |
 | LCP P75          | `view_lcp_seconds` | `histogram_quantile(0.75, sum by (le, url_template) (rate(view_lcp_seconds_bucket[${interval:auto}])))`                                                              |
 | 异常数              | `error_count`      | `sum by (url_template) (sum_over_time(error_count[${interval:auto}]))`                                                                                               |
-| 异常 View 占比 *[2]* | `view_count`       | `sum by (url_template) (sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum by (url_template) (sum_over_time(view_count[${interval:auto}]))`   |
+| 异常 View 占比 *[1]* | `view_count`       | `sum by (url_template) (sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum by (url_template) (sum_over_time(view_count[${interval:auto}]))`   |
 | 请求数              | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count[${interval:auto}]))`                                                                                         |
-| 请求占比 *[3]*        | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count[${interval:auto}])))`                          |
+| 请求占比 *[2]*        | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count[${interval:auto}])))`                          |
 | 请求成功率            | `api_request_count` | `sum by (url_template) (sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum by (url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
 
-- *[1]* **页面访问分析**：本期仅保留「维度分析」，移除「~~页面加载时序~~」和「~~资源分析~~」。
-- *[2]* **异常 View 占比**：分母只统计所选时段内首次报错或无异常结束（含超时关闭）的 View。
-- *[3]* **请求占比**：分母为所选时段内符合筛选条件的全部 API 请求数，包含未上榜页面的请求。
+- *[1]* **异常 View 占比**：分母只统计所选时段内首次报错或无异常结束（含超时关闭）的 View。
+- *[2]* **请求占比**：分母为所选时段内符合筛选条件的全部 API 请求数，包含未上榜页面的请求。
 
 #### 4）问题摘要
 
@@ -428,65 +435,82 @@ Session                    一次会话
 | ------------------------ | -------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 失败接口 Top 5 / 失败次数 *[1]*  | `api_request_count` | `topk(5, sum by (http_method, target_url_template) (sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) > 0)`                                                                                                                |
 | 失败接口 Top 5 / 请求成功率       | `api_request_count` | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))` |
-| 异常摘要 Top 5 / 异常次数 *[2]*  | `span`         | `COUNT(*) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message ORDER BY COUNT(*) DESC LIMIT 5`                                                                                                                                    |
+| 异常摘要 Top 5 / 异常数 *[2]* | `span` | `COUNT(*) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source ORDER BY COUNT(*) DESC LIMIT 5` |
 
-- *[1]* **失败接口 Top 5**：按失败次数降序排列，依次展示请求方法、接口路径、失败次数和请求成功率。
-- *[2]* **异常摘要 Top 5**：按异常次数降序排列，依次展示错误摘要和异常次数。
+- *[1]* **失败接口 Top 5**：按 HTTP 方法和请求路径分组，按失败次数降序取前五组。
+- *[2]* **异常摘要 Top 5**：按错误摘要和错误来源分组，按异常数降序取前五组。
+
+#### 5）页面访问分析
+
+| 维度分析 | 依赖数据 | 计算规则 |
+| --- | --- | --- |
+| PV | `page_views` | `sum by ($dim) (sum_over_time(page_views{url_template="$page"}[${interval:auto}]))` |
+| LCP *[1]* | `view_lcp_seconds` | `histogram_quantile(${quantile}, sum by (le, $dim) (rate(view_lcp_seconds_bucket{url_template="$page"}[${interval:auto}])))` |
+| INP | `view_inp_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le, $dim) (rate(view_inp_seconds_bucket{url_template="$page"}[${interval:auto}])))` |
+| CLS | `view_cls` | `histogram_quantile(${quantile}, sum by (le, $dim) (rate(view_cls_bucket{url_template="$page"}[${interval:auto}])))` |
+| FCP | `view_fcp_seconds` | `histogram_quantile(${quantile}, sum by (le, $dim) (rate(view_fcp_seconds_bucket{url_template="$page"}[${interval:auto}])))` |
+| TTFB | `view_ttfb_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le, $dim) (rate(view_ttfb_seconds_bucket{url_template="$page"}[${interval:auto}])))` |
+
+- *[1]* **Web Vitals**：支持 `P75`（默认）、`P95` 和 `P99`。样本占比按各指标的有效观测数计算。
 
 ### c. 页面性能
 
 #### 1）Web Vitals
 
-每张卡片统计整个所选时段。
+| 展示项 | 依赖数据 | 计算规则 *[1]* |
+| --- | --- | --- |
+| LCP | `view_lcp_seconds` | [a] `sum(rate(view_lcp_seconds_sum[${interval:auto}])) / sum(rate(view_lcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_lcp_seconds_bucket[${interval:auto}])))` |
+| INP | `view_inp_seconds` | [a] `1000 * sum(rate(view_inp_seconds_sum[${interval:auto}])) / sum(rate(view_inp_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_inp_seconds_bucket[${interval:auto}])))` |
+| CLS | `view_cls` | [a] `sum(rate(view_cls_sum[${interval:auto}])) / sum(rate(view_cls_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_cls_bucket[${interval:auto}])))` |
+| FCP | `view_fcp_seconds` | [a] `sum(rate(view_fcp_seconds_sum[${interval:auto}])) / sum(rate(view_fcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_fcp_seconds_bucket[${interval:auto}])))` |
+| TTFB | `view_ttfb_seconds` | [a] `1000 * sum(rate(view_ttfb_seconds_sum[${interval:auto}])) / sum(rate(view_ttfb_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_ttfb_seconds_bucket[${interval:auto}])))` |
 
-| 展示项  | 依赖数据                | 计算规则 *[1]*                                                                                               |
-| ---- | ------------------- | -------------------------------------------------------------------------------------------------------- |
-| LCP  | `view_lcp_seconds`  | `histogram_quantile(${quantile}, sum by (le) (rate(view_lcp_seconds_bucket[${interval:auto}])))`         |
-| INP  | `view_inp_seconds`  | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_inp_seconds_bucket[${interval:auto}])))`  |
-| CLS  | `view_cls`          | `histogram_quantile(${quantile}, sum by (le) (rate(view_cls_bucket[${interval:auto}])))`                 |
-| FCP  | `view_fcp_seconds`  | `histogram_quantile(${quantile}, sum by (le) (rate(view_fcp_seconds_bucket[${interval:auto}])))`         |
-| TTFB | `view_ttfb_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_ttfb_seconds_bucket[${interval:auto}])))` |
-
-- *[1]* **分位数**：支持动态切换 `P75`（默认）、`P95`、`P99`，`${quantile}` 分别取 `0.75`、`0.95`、`0.99`。
+- *[1]* **聚合方式**：[a] 为平均值，[b] 为分位数，支持 `P75`（默认）、`P95` 和 `P99`。
 
 #### 2）页面加载时序
 
-仅统计首次导航，单位为毫秒。各阶段耗时和标记线位置分别按顶部所选的聚合方式计算。
+仅统计首次导航，单位为毫秒。各阶段耗时和标记线位置分别计算。
 
 | 展示项 | 依赖数据 | 计算规则 *[1]* |
 | --- | --- | --- |
 | TTFB 标记线 | `view_ttfb_seconds` | [a] `1000 * sum(rate(view_ttfb_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum(rate(view_ttfb_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_ttfb_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
 | FCP 标记线 | `view_fcp_seconds` | [a] `1000 * sum(rate(view_fcp_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum(rate(view_fcp_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_fcp_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
 | LCP 标记线 | `view_lcp_seconds` | [a] `1000 * sum(rate(view_lcp_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum(rate(view_lcp_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_lcp_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
-| [各阶段耗时](#g-页面体验) *[2]* | `view_load_phase_duration_seconds` | [a] `1000 * sum by (load_phase) (rate(view_load_phase_duration_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum by (load_phase) (rate(view_load_phase_duration_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, load_phase) (rate(view_load_phase_duration_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
+| 各阶段耗时 *[2]* | `view_load_phase_duration_seconds` | [a] `1000 * sum by (load_phase) (rate(view_load_phase_duration_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum by (load_phase) (rate(view_load_phase_duration_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, load_phase) (rate(view_load_phase_duration_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
 
 - *[1]* **聚合方式**：[a] 为平均值，[b] 为分位数，支持 `P75`（默认）、`P95` 和 `P99`。
-- *[2]* **首屏时间**：本期暂不提供，蓝鲸 SDK 尚未自动采集[首屏渲染完成时间](#首屏时间与加载后稳定耗时)。
+- *[2]* **加载阶段**：各阶段的分位数之和不能代表总耗时的分位数。
 
 #### 3）指标趋势
 
-| 展示项            | 依赖数据                               | 计算规则 *[1]*                                                                                                                                                                                                                                   |
-| -------------- | ---------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| LCP            | `view_lcp_seconds`                 | `histogram_quantile(${quantile}, sum by (le) (rate(view_lcp_seconds_bucket[${interval:auto}])))`                                                                                                                                             |
-| INP            | `view_inp_seconds`                 | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_inp_seconds_bucket[${interval:auto}])))`                                                                                                                                      |
-| CLS            | `view_cls`                         | `histogram_quantile(${quantile}, sum by (le) (rate(view_cls_bucket[${interval:auto}])))`                                                                                                                                                     |
-| FCP            | `view_fcp_seconds`                 | `histogram_quantile(${quantile}, sum by (le) (rate(view_fcp_seconds_bucket[${interval:auto}])))`                                                                                                                                             |
-| TTFB           | `view_ttfb_seconds`                | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_ttfb_seconds_bucket[${interval:auto}])))`                                                                                                                                     |
-| 加载阶段平均耗时 *[2]* | `view_load_phase_duration_seconds` | `1000 * sum by (load_phase) (rate(view_load_phase_duration_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum by (load_phase) (rate(view_load_phase_duration_seconds_count{loading_type="initial_load"}[${interval:auto}]))` |
+| 展示项 | 依赖数据 | 计算规则 *[1]* |
+| --- | --- | --- |
+| LCP | `view_lcp_seconds` | [a] `sum(rate(view_lcp_seconds_sum[${interval:auto}])) / sum(rate(view_lcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_lcp_seconds_bucket[${interval:auto}])))` |
+| INP | `view_inp_seconds` | [a] `1000 * sum(rate(view_inp_seconds_sum[${interval:auto}])) / sum(rate(view_inp_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_inp_seconds_bucket[${interval:auto}])))` |
+| CLS | `view_cls` | [a] `sum(rate(view_cls_sum[${interval:auto}])) / sum(rate(view_cls_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_cls_bucket[${interval:auto}])))` |
+| FCP | `view_fcp_seconds` | [a] `sum(rate(view_fcp_seconds_sum[${interval:auto}])) / sum(rate(view_fcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(view_fcp_seconds_bucket[${interval:auto}])))` |
+| TTFB | `view_ttfb_seconds` | [a] `1000 * sum(rate(view_ttfb_seconds_sum[${interval:auto}])) / sum(rate(view_ttfb_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le) (rate(view_ttfb_seconds_bucket[${interval:auto}])))` |
+| 加载阶段耗时 *[2]* | `view_load_phase_duration_seconds` | [a] `1000 * sum by (load_phase) (rate(view_load_phase_duration_seconds_sum{loading_type="initial_load"}[${interval:auto}])) / sum by (load_phase) (rate(view_load_phase_duration_seconds_count{loading_type="initial_load"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, load_phase) (rate(view_load_phase_duration_seconds_bucket{loading_type="initial_load"}[${interval:auto}])))` |
 
-- *[1]* 每个趋势点统计一个时间桶，`${interval:auto}` 取桶宽。前五项沿用 Web Vitals 卡片所选的分位数。
-- *[2]* **加载阶段平均耗时**：同图对比各阶段，默认展示等待首字节、DOM 解析和资源加载，可切换其他[加载阶段](#g-页面体验)。
+- *[1]* **聚合方式**：[a] 为平均值，[b] 为分位数，支持 `P75`（默认）、`P95` 和 `P99`。
+- *[2]* **加载阶段耗时**：仅统计首次导航，默认统计等待首字节、DOM 解析和资源加载。
 
 #### 4）页面性能统计列表
 
+默认按页面路径 `url_template` 分组。
+
 | 列名 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| PV | `page_views` | `sum by (url_template) (sum_over_time(page_views[${interval:auto}]))` |
-| LCP | `view_lcp_seconds` | `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_lcp_seconds_bucket[${interval:auto}])))` |
-| INP | `view_inp_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_inp_seconds_bucket[${interval:auto}])))` |
-| CLS | `view_cls` | `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_cls_bucket[${interval:auto}])))` |
-| FCP | `view_fcp_seconds` | `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_fcp_seconds_bucket[${interval:auto}])))` |
-| TTFB | `view_ttfb_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_ttfb_seconds_bucket[${interval:auto}])))` |
+| PV *[1]* | `page_views` | `sum by (url_template) (sum_over_time(page_views[${interval:auto}]))` |
+| PV 占比 | `page_views` | `sum by (url_template) (sum_over_time(page_views[${interval:auto}])) / scalar(sum(sum_over_time(page_views[${interval:auto}])))` |
+| LCP *[2]* | `view_lcp_seconds` | [a] `sum by (url_template) (rate(view_lcp_seconds_sum[${interval:auto}])) / sum by (url_template) (rate(view_lcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_lcp_seconds_bucket[${interval:auto}])))` |
+| INP | `view_inp_seconds` | [a] `1000 * sum by (url_template) (rate(view_inp_seconds_sum[${interval:auto}])) / sum by (url_template) (rate(view_inp_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_inp_seconds_bucket[${interval:auto}])))` |
+| CLS | `view_cls` | [a] `sum by (url_template) (rate(view_cls_sum[${interval:auto}])) / sum by (url_template) (rate(view_cls_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_cls_bucket[${interval:auto}])))` |
+| FCP | `view_fcp_seconds` | [a] `sum by (url_template) (rate(view_fcp_seconds_sum[${interval:auto}])) / sum by (url_template) (rate(view_fcp_seconds_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_fcp_seconds_bucket[${interval:auto}])))` |
+| TTFB | `view_ttfb_seconds` | [a] `1000 * sum by (url_template) (rate(view_ttfb_seconds_sum[${interval:auto}])) / sum by (url_template) (rate(view_ttfb_seconds_count[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, url_template) (rate(view_ttfb_seconds_bucket[${interval:auto}])))` |
+
+- *[1]* **PV**：按加载类型筛选、分组或下钻时，PV 和 PV 占比均不适用。
+- *[2]* **聚合方式**：[a] 为平均值，[b] 为分位数，支持 `P75`（默认）、`P95` 和 `P99`。
 
 ### d. 请求分析
 
@@ -499,10 +523,10 @@ Session                    一次会话
 | 失败数 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 请求耗时 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
-| 传输大小平均值 | `api_transfer_size_bytes` | `sum(rate(api_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(api_transfer_size_bytes_count[${interval:auto}]))` |
+| 平均传输大小 | `api_transfer_size_bytes` | `sum(rate(api_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(api_transfer_size_bytes_count[${interval:auto}]))` |
 | 传输大小 *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
 
-- *[1]* **分位数**：请求耗时和传输大小默认展示 `P75`，可分别切换至 `P95`、`P99`。
+- *[1]* **分位数**：请求耗时和传输大小支持 `P75`（默认）、`P95` 和 `P99`。
 
 #### 2）请求趋势
 
@@ -513,31 +537,27 @@ Session                    一次会话
 | 异常率 | `api_request_count` | `sum(sum_over_time(api_request_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum[${interval:auto}])) / sum(rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | 耗时分布 *[1]* | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
-| 传输大小分布（新增） *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
-| ~~失败数~~ *[2]* | -- | -- |
+| 传输大小分布 *[1]* | `api_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
 
-- *[1]* **分位数**：耗时和传输大小分别成图，每张图对比 `P50`、`P90`、`P95` 和 `P99`。
-- *[2]* **失败数**：概览保留失败数，趋势改用异常率，便于比较请求量不同的时段。
+- *[1]* **趋势**：耗时分布和传输大小分布均统计 `P50`、`P90`、`P95` 和 `P99`。
 
 #### 3）请求列表
 
+默认按请求路径 `target_url_template` 分组。
+
 | 列名 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
-| 请求数 *[1]* | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
+| 请求数 | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
+| 请求占比 | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count[${interval:auto}])))` |
 | 请求成功率 | `api_request_count` | `sum by (target_url_template) (sum_over_time(api_request_count{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(api_request_count[${interval:auto}]))` |
 | 平均耗时 | `api_request_duration_seconds` | `1000 * sum by (target_url_template) (rate(api_request_duration_seconds_sum[${interval:auto}])) / sum by (target_url_template) (rate(api_request_duration_seconds_count[${interval:auto}]))` |
 | P95 耗时 | `api_request_duration_seconds` | `1000 * histogram_quantile(0.95, sum by (le, target_url_template) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
-| P99 耗时 *[2]* | `api_request_duration_seconds` | `1000 * histogram_quantile(0.99, sum by (le, target_url_template) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
-| 平均传输大小 *[3]* | `api_transfer_size_bytes` | `sum by (target_url_template) (rate(api_transfer_size_bytes_sum[${interval:auto}])) / sum by (target_url_template) (rate(api_transfer_size_bytes_count[${interval:auto}]))` |
+| P99 耗时 | `api_request_duration_seconds` | `1000 * histogram_quantile(0.99, sum by (le, target_url_template) (rate(api_request_duration_seconds_bucket[${interval:auto}])))` |
+| 平均传输大小 *[1]* | `api_transfer_size_bytes` | `sum by (target_url_template) (rate(api_transfer_size_bytes_sum[${interval:auto}])) / sum by (target_url_template) (rate(api_transfer_size_bytes_count[${interval:auto}]))` |
 | P95 传输大小 | `api_transfer_size_bytes` | `histogram_quantile(0.95, sum by (le, target_url_template) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
 | P99 传输大小 | `api_transfer_size_bytes` | `histogram_quantile(0.99, sum by (le, target_url_template) (rate(api_transfer_size_bytes_bucket[${interval:auto}])))` |
-| ~~失败次数~~ *[4]* | -- | -- |
-| ~~失败率~~ *[4]* | -- | -- |
 
-- *[1]* **接口筛选**：选择「有失败的接口」后，仍按入选接口的全部请求计算各项指标。
-- *[2]* **P99 耗时**：新增 P99，便于发现 P95 未反映的长尾延迟。
-- *[3]* **传输大小**：仅统计上报了 `attributes.resource.transfer_size` 的请求，保留 `0` 字节记录。
-- *[4]* **列名调整**：「~~请求次数~~」统一为「请求数」，「失败次数」和「失败率」改为「请求成功率」，便于比较请求量不同的接口。
+- *[1]* **传输大小**：仅统计上报了 `attributes.resource.transfer_size` 的请求，保留 `0` 字节记录。
 
 #### 4）请求详情
 
@@ -548,24 +568,15 @@ Session                    一次会话
 | 趋势 / 异常率                                                | `api_request_count`            | `sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                |
 | 趋势 / 平均耗时                                               | `api_request_duration_seconds` | `1000 * sum(rate(api_request_duration_seconds_sum{http_method="$method",target_url_template="$path"}[${interval:auto}])) / sum(rate(api_request_duration_seconds_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`                                                 |
 | 趋势 / 耗时分布 *[1]*                                         | `api_request_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(api_request_duration_seconds_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                         |
-| 趋势 / 传输大小分布（新增） *[1]*                                   | `api_transfer_size_bytes`      | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                                     |
-| 分布 / 全部请求（默认） | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}])))` |
-| 分布 / 仅看异常 | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
-| ~~趋势 / 耗时分布（区间图）~~ *[2]*                                | --                             | --                                                                                                                                                                                                                                                                                             |
-| ~~顶部概览~~ / ~~请求次数~~、~~失败次数~~、~~失败影响用户数~~、~~平均耗时~~ *[3]* | --                             | --                                                                                                                                                                                                                                                                                             |
-| ~~趋势 / 失败影响用户数~~ *[4]*                                  | --                             | --                                                                                                                                                                                                                                                                                             |
-| ~~Issue~~ *[5]*                                         | --                             | --                                                                                                                                                                                                                                                                                             |
-| ~~最近请求记录~~ *[5]*                                        | --                             | --                                                                                                                                                                                                                                                                                             |
-| ~~失败分布~~ *[6]* | -- | -- |
-| ~~趋势 / 失败数~~ *[7]* | -- | -- |
+| 趋势 / 传输大小分布 *[1]*                                   | `api_transfer_size_bytes`      | `histogram_quantile(${quantile}, sum by (le) (rate(api_transfer_size_bytes_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))`                                                                                                                                     |
+| 维度分析 / 请求数 | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))` |
+| 维度分析 / 成功率 | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="success"}[${interval:auto}])) / sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))` |
+| 维度分析 / 异常率 | `api_request_count` | `sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum by ($dim) (sum_over_time(api_request_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))` |
+| 维度分析 / 耗时 *[2]* | `api_request_duration_seconds` | [a] `1000 * sum by ($dim) (rate(api_request_duration_seconds_sum{http_method="$method",target_url_template="$path"}[${interval:auto}])) / sum by ($dim) (rate(api_request_duration_seconds_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, $dim) (rate(api_request_duration_seconds_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))` |
+| 维度分析 / 传输大小 *[2]* | `api_transfer_size_bytes` | [a] `sum by ($dim) (rate(api_transfer_size_bytes_sum{http_method="$method",target_url_template="$path"}[${interval:auto}])) / sum by ($dim) (rate(api_transfer_size_bytes_count{http_method="$method",target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le, $dim) (rate(api_transfer_size_bytes_bucket{http_method="$method",target_url_template="$path"}[${interval:auto}])))` |
 
-- *[1]* **分位数**：耗时和传输大小分别成图，每张图对比 `P50`、`P90`、`P95` 和 `P99`。
-- *[2]* **耗时区间图**：改为耗时分位数趋势图，与外层「请求趋势」一致。
-- *[3]* **顶部概览**：取消四张卡片，避免与请求列表重复展示请求数和平均耗时。
-- *[4]* **失败影响用户数**：详情与外层「请求趋势」共用同一组图表，不再单独统计失败影响用户数。
-- *[5]* **页签调整**：本期仅保留「趋势」和「分布」。
-- *[6]* **失败分布**：改为「分布」，以全部请求为参照，勾选「仅看异常」切换到原失败分布。
-- *[7]* **失败数**：与外层请求趋势一致，改用异常率。
+- *[1]* **趋势**：耗时分布和传输大小分布均统计 `P50`、`P90`、`P95` 和 `P99`。
+- *[2]* **维度分析**：耗时和传输大小的 [a] 为平均值，[b] 为分位数，支持 `P75`、`P95`（默认）和 `P99`。
 
 ### e. 异常分析
 
@@ -577,15 +588,6 @@ Session                    一次会话
 | 异常 View 占比       | `view_count` | `sum(sum_over_time(view_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(view_count[${interval:auto}]))` |
 | 异常会话数            | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                             |
 | 异常会话占比           | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(session_count[${interval:auto}]))` |
-| ~~JS 异常数~~ *[1]* | --         | --                                                                                                                       |
-| ~~异常页面数~~ *[2]*  | --         | --                                                                                                                       |
-| ~~影响用户数~~ *[3]*  | --         | --                                                                                                                       |
-| ~~影响会话数~~ *[4]*  | --         | --                                                                                                                       |
-
-- *[1]* **JS 异常数**：统计范围还包括资源加载错误、白屏等，页面改名为「异常分析」，指标改为「异常数」。
-- *[2]* **异常页面数**：页面路径模板的数量不能反映受影响的访问比例，改用「异常 View 占比」。
-- *[3]* **影响用户数**：保留在异常列表，概览和趋势改用「异常会话占比」。
-- *[4]* **影响会话数**：更名为「异常会话数」，统计口径不变。
 
 #### 2）异常趋势
 
@@ -596,51 +598,38 @@ Session                    一次会话
 | 异常会话数            | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}]))`                                             |
 | 异常会话占比           | `session_count` | `sum(sum_over_time(session_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(session_count[${interval:auto}]))` |
 | 错误来源 *[1]*       | `error_count` | `sum by (error_source) (sum_over_time(error_count[${interval:auto}]))`                                                   |
-| 异常类型 Top 5 *[2]* | `error_count` | `sum by (error_type) (sum_over_time(error_count[${interval:auto}]))`                                                     |
-| ~~JS 异常数~~ *[3]* | --         | --                                                                                                                       |
-| ~~异常页面数~~ *[4]*  | --         | --                                                                                                                       |
-| ~~影响用户数~~ *[4]*  | --         | --                                                                                                                       |
-| ~~影响会话数~~ *[3]*  | --         | --                                                                                                                       |
+| 异常类型 Top 5 *[2]* | `error_count` | `sum by (error_type) (sum_over_time(error_count[${interval:auto}])) and on (error_type) topk(5, sum by (error_type) (sum_over_time(error_count[${range}] @ end())))` |
 
-- *[1]* **错误来源**：用堆叠柱状图展示各来源的异常数。
-- *[2]* **异常类型**：按所选时段的异常总数选出前五种类型，各时间桶展示同一组类型。`error_type` 未就绪时查 Error Span。
-- *[3]* **指标更名**：与概览一致，「JS 异常数」改为「异常数」，「影响会话数」改为「异常会话数」。
-- *[4]* **指标替换**：用「异常 View 占比」替代「异常页面数」，用「异常会话占比」替代「影响用户数」，便于比较不同流量下的异常影响范围。
+- *[1]* **错误来源**：按错误来源分别统计每个时间桶的异常数。
+- *[2]* **异常类型**：`${range}` 为所选时段的长度。按全时段异常数取前五种类型，各时间桶统计同一组类型。
 
 #### 3）异常列表
 
-| 列名                | 依赖数据   | 计算规则 *[1]*                                                                                                                              |
-| ----------------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------- |
-| 错误次数              | `span` | `COUNT(*) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source ORDER BY COUNT(*) DESC`       |
-| 影响用户数 *[2]*       | `span` | `COUNT(DISTINCT attributes.user.id) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source`    |
-| 影响会话数 *[2]*       | `span` | `COUNT(DISTINCT attributes.session.id) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
-| 主要来源页              | `span` | `MODE(attributes.view.url_template) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source`    |
-| 范围内首次出现            | `span` | `MIN(start_time) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source`                        |
-| 范围内最近出现            | `span` | `MAX(start_time) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source`                        |
-| ~~状态~~ *[1]*      | --     | --                                                                                                                                      |
+| 列名 | 依赖数据 | 计算规则 |
+| --- | --- | --- |
+| 异常数 *[1]* | `span` | `COUNT(*) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source ORDER BY COUNT(*) DESC` |
+| 影响用户数 | `span` | `COUNT(DISTINCT attributes.user.id) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
+| 影响会话数 | `span` | `COUNT(DISTINCT attributes.session.id) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
+| 主要来源页 | `span` | `MODE(attributes.view.url_template) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
+| 范围内首次出现 | `span` | `MIN(start_time) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
+| 范围内最近出现 | `span` | `MAX(start_time) WHERE attributes.span_type = 'error' GROUP BY attributes.error.message, attributes.error.source` |
 
-- *[1]* **分组调整**：Error Span 不含处置状态，将原型的「~~错误摘要 + 处理状态~~」改为「错误摘要 + 错误来源」。来源以可筛选的标签展示在摘要旁。
-- *[2]* **新增列**：增加「影响用户数」和「影响会话数」，区分少数用户反复报错和大量用户受影响两种情况。
+- *[1]* **聚合方式**：相同错误摘要按错误来源分别统计。
 
 #### 4）异常详情
 
-| 展示项 *[1]*         | 依赖数据   | 计算规则                                                                                                                                                                                                                                                                         |
-| ----------------- | ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 异常定位 / 调用栈        | `span` | `events[].attributes.exception.stacktrace`                                                                                                                                                                                                                                   |
-| 趋势 / 异常次数         | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source'] GROUP BY time_bucket('${interval:auto}', start_time)`                                                                                     |
-| 趋势 / 影响用户数        | `span` | `COUNT(DISTINCT attributes.user.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source'] GROUP BY time_bucket('${interval:auto}', start_time)`                                                           |
-| 趋势 / 影响会话数（新增）    | `span` | `COUNT(DISTINCT attributes.session.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source'] GROUP BY time_bucket('${interval:auto}', start_time)`                                                        |
-| 趋势 / 异常会话占比（新增）   | `span` | `1.0 * COUNT(DISTINCT attributes.session.id) FILTER (WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source']) / COUNT(DISTINCT attributes.session.id) GROUP BY time_bucket('${interval:auto}', start_time)` |
-| 分布 / 异常次数         | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source'] GROUP BY $dim ORDER BY COUNT(*) DESC`                                                                                                     |
-| 分布 / 异常次数占比       | `span` | `1.0 * COUNT(*) / SUM(COUNT(*)) OVER () WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' [AND attributes.error.source = '$source'] GROUP BY $dim`                                                                                              |
-| ~~顶部概览~~ *[2]*    | --     | --                                                                                                                                                                                                                                                                           |
-| ~~最近异常实例~~ *[3]*  | --     | --                                                                                                                                                                                                                                                                           |
-| ~~Issue~~ *[4]*   | --     | --                                                                                                                                                                                                                                                                           |
+| 展示项 | 依赖数据 | 计算规则 |
+| --- | --- | --- |
+| 异常列表 | `span` | -- |
+| 趋势 / 异常数 | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY time_bucket('${interval:auto}', start_time)` |
+| 趋势 / 影响用户数 | `span` | `COUNT(DISTINCT attributes.user.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY time_bucket('${interval:auto}', start_time)` |
+| 趋势 / 影响会话数 | `span` | `COUNT(DISTINCT attributes.session.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY time_bucket('${interval:auto}', start_time)` |
+| 趋势 / 影响会话占比 *[1]* | `span` | `1.0 * COUNT(DISTINCT attributes.session.id) FILTER (WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source') / COUNT(DISTINCT attributes.session.id) GROUP BY time_bucket('${interval:auto}', start_time)` |
+| 维度分析 / 异常数 | `span` | `COUNT(*) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY $dim` |
+| 维度分析 / 影响用户数 | `span` | `COUNT(DISTINCT attributes.user.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY $dim` |
+| 维度分析 / 影响会话数 | `span` | `COUNT(DISTINCT attributes.session.id) WHERE attributes.span_type = 'error' AND attributes.error.message = '$message' AND attributes.error.source = '$source' GROUP BY $dim` |
 
-- *[1]* **页面布局**：「异常定位」「趋势」和「分布」可在同一页展示，无需拆分为多个页签。
-- *[2]* **顶部概览**：异常列表已展示错误次数、影响用户数及范围内首次和最近出现时间。
-- *[3]* **最近异常实例**：复用 Span 检索和实例详情。
-- *[4]* **Issue**：本期不提供异常处置功能。
+- *[1]* **影响会话占比**：分子为当前时间桶内发生该异常的会话数，分母为同一时间桶内符合筛选条件的全部会话数。
 
 ### f. 静态资源
 
@@ -649,88 +638,65 @@ Session                    一次会话
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
 | 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count[${interval:auto}]))` |
-| 资源加载失败数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
 | 资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
-| 平均加载耗时（新增） | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
+| 资源加载失败数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}]))` |
+| 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
 | 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
-| ~~资源加载失败率~~、~~异常率~~ *[2]* | -- | -- |
-| ~~失败影响 View 数~~ *[3]* | -- | -- |
-| ~~可判定~~ *[4]* | -- | -- |
+| 平均传输大小 | `asset_transfer_size_bytes` | `sum(rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count[${interval:auto}]))` |
+| 传输大小 *[1]* | `asset_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
 
-- *[1]* **耗时分位数**：默认 `P75`，可切换至 `P95`、`P99`。
-- *[2]* **异常率**：概览已有资源加载成功率，改用资源加载失败数展示失败规模。
-- *[3]* **失败影响 View 数**：需查 Span 去重，且绝对数量难以反映影响范围。
-- *[4]* **可判定**：仅用于计算比例，概览和列表不单独展示。
+- *[1]* **分位数**：资源加载耗时和传输大小支持 `P75`（默认）、`P95` 和 `P99`。
 
 #### 2）资源加载趋势
 
 | 展示项 | 依赖数据 | 计算规则 |
 | --- | --- | --- |
 | 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count[${interval:auto}]))` |
-| 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
-| 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
-| 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
-| 资源传输大小（新增） *[2]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
+| 资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 资源加载失败率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{code_type="exception"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
-| ~~各资源类型加载失败数~~ *[3]* | -- | -- |
-| ~~JS 加载错误~~、~~CSS 加载错误~~、~~图片加载错误~~、~~音视频加载错误~~ *[3]* | -- | -- |
-| ~~静态资源加载数~~ *[4]* | -- | -- |
-| ~~静态资源耗时~~ *[1]* | -- | -- |
+| 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count[${interval:auto}]))` |
+| 资源加载耗时分布 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))` |
+| 资源传输大小分布 *[1]* | `asset_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
 
-- *[1]* **资源加载耗时**：平均加载耗时单独成图，另一张图对比 `P75`、`P95` 和 `P99`。
-- *[2]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
-- *[3]* **加载失败数**：改用整体加载失败率，便于比较加载量不同的时段。
-- *[4]* **静态资源加载数**：与概览统一为「资源加载次数」。
+- *[1]* **趋势**：耗时分布和传输大小分布均统计 `P50`、`P90`、`P95` 和 `P99`。
 
 #### 3）资源列表
 
-默认按资源路径模板 `target_url_template` 分组，支持按[表格下钻](#1筛选分组与表格下钻)列中标记为 ✅ 的公共维度和静态资源维度下钻。
+默认按请求路径 `target_url_template` 分组。
 
 | 列名                                 | 依赖数据                          | 计算规则                                                                                                                                                                                                              |
 | ---------------------------------- | ----------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 加载次数 *[1]*                         | `asset_load_count`            | `sum by (target_url_template) (sum_over_time(asset_load_count[${interval:auto}]))`                                                                                                                                |
+| 加载次数                         | `asset_load_count`            | `sum by (target_url_template) (sum_over_time(asset_load_count[${interval:auto}]))`                                                                                                                                |
+| 加载占比 | `asset_load_count` | `sum by (target_url_template) (sum_over_time(asset_load_count[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count[${interval:auto}])))` |
 | 加载成功率                              | `asset_load_count`            | `sum by (target_url_template) (sum_over_time(asset_load_count{code_type="success"}[${interval:auto}])) / sum by (target_url_template) (sum_over_time(asset_load_count{code_type=~"success\|exception"}[${interval:auto}]))` |
 | 平均加载耗时                             | `asset_load_duration_seconds` | `1000 * sum by (target_url_template) (rate(asset_load_duration_seconds_sum[${interval:auto}])) / sum by (target_url_template) (rate(asset_load_duration_seconds_count[${interval:auto}]))`                        |
 | P95 加载耗时                           | `asset_load_duration_seconds` | `1000 * histogram_quantile(0.95, sum by (le, target_url_template) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))`                                                                                  |
 | P99 加载耗时                           | `asset_load_duration_seconds` | `1000 * histogram_quantile(0.99, sum by (le, target_url_template) (rate(asset_load_duration_seconds_bucket[${interval:auto}])))`                                                                                  |
-| 平均资源传输大小 *[2]* | `asset_transfer_size_bytes` | `sum by (target_url_template) (rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum by (target_url_template) (rate(asset_transfer_size_bytes_count[${interval:auto}]))` |
+| 平均资源传输大小 *[1]* | `asset_transfer_size_bytes` | `sum by (target_url_template) (rate(asset_transfer_size_bytes_sum[${interval:auto}])) / sum by (target_url_template) (rate(asset_transfer_size_bytes_count[${interval:auto}]))` |
 | P95 资源传输大小 | `asset_transfer_size_bytes` | `histogram_quantile(0.95, sum by (le, target_url_template) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
 | P99 资源传输大小 | `asset_transfer_size_bytes` | `histogram_quantile(0.99, sum by (le, target_url_template) (rate(asset_transfer_size_bytes_bucket[${interval:auto}])))` |
-| ~~失败次数~~、~~失败率~~ *[3]*             | --                            | --                                                                                                                                                                                                                |
-| ~~影响 View~~ *[4]*                  | --                            | --                                                                                                                                                                                                                |
-| ~~元素加载错误~~ *[5]*                   | --                            | --                                                                                                                                                                                                                |
-| ~~可判定~~ *[6]* | -- | -- |
 
-- *[1]* **页签合并**：「~~失败文件~~」改为「有失败的资源」筛选项，按全部加载样本统计入选资源。「~~慢加载文件~~」和「~~传输开销~~」并入「全部文件」，按耗时或大小排序。
-- *[2]* **资源传输大小**：仅统计上报了 `attributes.resource.transfer_size` 的样本，保留 `0` 字节记录。
-- *[3]* **失败次数、失败率**：与请求列表一致，展示加载次数和加载成功率。
-- *[4]* **影响 View**：需查 Span 去重，不支持指标下钻。
-- *[5]* **元素加载错误**：在异常分析中按 `error_source="resource"` 筛选。
-- *[6]* **可判定**：仅作为加载成功率的分母，不单独展示。
+- *[1]* **资源传输大小**：仅统计上报了 `attributes.resource.transfer_size` 的样本，保留 `0` 字节记录。
 
 #### 4）资源详情
 
 | 展示项                 | 依赖数据                          | 计算规则                                                                                                                                                                                                                             |
 | ------------------- | ----------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 趋势 / 资源加载次数 | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}]))` |
-| 趋势 / 资源加载成功率（新增） | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
-| 趋势 / 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count{target_url_template="$path"}[${interval:auto}]))` |
-| 趋势 / 资源加载耗时 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket{target_url_template="$path"}[${interval:auto}])))` |
-| 趋势 / 资源传输大小（新增） *[2]* | `asset_transfer_size_bytes` | [a] `sum(rate(asset_transfer_size_bytes_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_transfer_size_bytes_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 趋势 / 资源加载成功率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
 | 趋势 / 资源加载失败率 | `asset_load_count` | `sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum(sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
-| 分布 / 全部加载（默认） | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}])))` |
-| 分布 / 仅看异常 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / scalar(sum(sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])))` |
-| ~~趋势 / 各资源类型加载失败数~~ *[3]* | -- | -- |
-| ~~加载失败影响用户数~~ *[4]* | -- | -- |
-| ~~资源加载记录~~、~~失败加载记录~~ *[5]* | -- | -- |
-| ~~元素加载错误记录~~ *[6]* | -- | -- |
+| 趋势 / 平均加载耗时 | `asset_load_duration_seconds` | `1000 * sum(rate(asset_load_duration_seconds_sum{target_url_template="$path"}[${interval:auto}])) / sum(rate(asset_load_duration_seconds_count{target_url_template="$path"}[${interval:auto}]))` |
+| 趋势 / 资源加载耗时分布 *[1]* | `asset_load_duration_seconds` | `1000 * histogram_quantile(${quantile}, sum by (le) (rate(asset_load_duration_seconds_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 趋势 / 资源传输大小分布 *[1]* | `asset_transfer_size_bytes` | `histogram_quantile(${quantile}, sum by (le) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 维度分析 / 加载数 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path"}[${interval:auto}]))` |
+| 维度分析 / 成功率 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type="success"}[${interval:auto}])) / sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
+| 维度分析 / 失败率 | `asset_load_count` | `sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type="exception"}[${interval:auto}])) / sum by ($dim) (sum_over_time(asset_load_count{target_url_template="$path",code_type=~"success\|exception"}[${interval:auto}]))` |
+| 维度分析 / 耗时 *[2]* | `asset_load_duration_seconds` | [a] `1000 * sum by ($dim) (rate(asset_load_duration_seconds_sum{target_url_template="$path"}[${interval:auto}])) / sum by ($dim) (rate(asset_load_duration_seconds_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `1000 * histogram_quantile(${quantile}, sum by (le, $dim) (rate(asset_load_duration_seconds_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 维度分析 / 传输大小 *[2]* | `asset_transfer_size_bytes` | [a] `sum by ($dim) (rate(asset_transfer_size_bytes_sum{target_url_template="$path"}[${interval:auto}])) / sum by ($dim) (rate(asset_transfer_size_bytes_count{target_url_template="$path"}[${interval:auto}]))`<br />[b] `histogram_quantile(${quantile}, sum by (le, $dim) (rate(asset_transfer_size_bytes_bucket{target_url_template="$path"}[${interval:auto}])))` |
+| 资源加载记录 | `span` | -- |
 
-- *[1]* **资源加载耗时**：同图对比 `P75`、`P95` 和 `P99`。
-- *[2]* **资源传输大小**：默认展示平均值，可切换至 `P75`、`P95`、`P99`。
-- *[3]* **加载失败数**：与外层资源加载趋势一致，改用当前资源的加载失败率。
-- *[4]* **加载失败影响用户数**：需查 Span 按用户去重，资源详情只展示指标趋势和分布。
-- *[5]* **加载记录**：「~~查看记录~~」改为「资源详情」，单次加载可从 Span 检索进入[单次加载详情](../2026-12-04-rum-span-detail/README.md#0x04-resource)。
-- *[6]* **元素加载错误记录**：移至异常分析，按 `error_source="resource"` 筛选。
+- *[1]* **趋势**：耗时分布和传输大小分布均统计 `P50`、`P90`、`P95` 和 `P99`。
+- *[2]* **维度分析**：耗时和传输大小的 [a] 为平均值，[b] 为分位数，支持 `P75`、`P95`（默认）和 `P99`。
 
 ### g. 白屏分析
 
